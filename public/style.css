@@ -116,6 +116,9 @@ dialog::backdrop { background: #272a2470; }
 
 @media (max-width: 740px) {
   .site-header-inner, main { width: calc(100% - 2rem); }
+  .site-header-inner { flex-wrap: wrap; padding-block: .65rem; }
+  .header-actions { margin-left: auto; }
+  #preview-button { white-space: nowrap; }
   .brand-label { display: none; }
   #stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .writing { grid-template-columns: minmax(0, 1fr); }
