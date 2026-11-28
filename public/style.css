@@ -103,6 +103,8 @@ textarea, .character-table input, .character-table select, #adoption select {
 }
 textarea { resize: vertical; }
 .character-table input, .character-table select { font-size: .9rem; padding: .5rem; }
+.character-table input[aria-invalid="true"] { border-color: #a13730; background: #fff4f2; }
+.validation-error { padding: .6rem .8rem; margin-top: .75rem; color: #8a201d; background: #fff4f2; border: 1px solid #d49e9a; border-radius: .35rem; }
 textarea::placeholder, input::placeholder { color: #697267; }
 #targets, .midpoint-controls, #adoption { display: flex; flex-wrap: wrap; gap: .45rem; }
 #targets:not(:empty), .midpoint-controls:not([hidden]) { margin-bottom: .7rem; }

@@ -12,6 +12,22 @@ export function characterName(character, index) {
   return character.name?.trim() || "人物" + (index + 1);
 }
 
+export function duplicateCharacterNameRows(rows) {
+  const firstByName = new Map();
+  const duplicates = new Set();
+  for (const [index, row] of rows.entries()) {
+    if (!isRecord(row)) throw new TypeError("登場人物の形式が無効です。");
+    const name = characterName({ name: textValue(row, "name") }, index).normalize("NFC");
+    if (firstByName.has(name)) {
+      duplicates.add(firstByName.get(name));
+      duplicates.add(index);
+    } else {
+      firstByName.set(name, index);
+    }
+  }
+  return duplicates;
+}
+
 export function characterGender(character) {
   const value = character.gender || "";
   return genderOptions.includes(value)
@@ -21,12 +37,12 @@ export function characterGender(character) {
 
 const openingStages = [
   {
-    title: "登場人物・世界観",
+    title: "登場人物・世界設定",
     goal: "人物と世界の設定を書き、あらすじ案を読んで設定を掘り下げます。",
     notes: [
       { id: "characterRows", label: "登場人物", columns: characterColumns, legacy: "characters" },
       {
-        label: "世界観", legacy: "world",
+        label: "世界設定", legacy: "world",
         fields: [
           { id: "worldSetting", label: "舞台・時代", placeholder: "いつ、どこで起こる物語か" },
           { id: "worldLife", label: "暮らし・文化", placeholder: "住民は何を大切にしているか" },
@@ -174,8 +190,8 @@ function noteEntries(note, fields) {
   if (note.columns) {
     const rows = Object.hasOwn(fields, note.id) ? fields[note.id] : [];
     if (!Array.isArray(rows)) throw new TypeError("登場人物の形式が無効です。");
+    if (duplicateCharacterNameRows(rows).size) throw new TypeError("登場人物の名前が重複しています。");
     const people = rows.flatMap((row, index) => {
-      if (!isRecord(row)) throw new TypeError("登場人物の形式が無効です。");
       const gender = characterGender({
         gender: textValue(row, "gender"),
         genderOther: textValue(row, "genderOther"),

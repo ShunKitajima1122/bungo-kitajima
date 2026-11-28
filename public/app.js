@@ -1,10 +1,11 @@
-import { characterGender, characterName, genderOptions, makeStages, manuscriptOrder, settingsMarkdown } from "./workflow.js";
+import { characterGender, characterName, duplicateCharacterNameRows, genderOptions, makeStages, manuscriptOrder, settingsMarkdown } from "./workflow.js";
 
 const $ = id => document.getElementById(id);
 const storageKey = "literary-kitajimaster-v1";
 const defaults = { title: "", stage: 0, selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
 let work = defaults;
 let storageError = false;
+let unsavedDuplicateNames = false;
 let pendingTarget = null;
 const notices = new Map();
 
@@ -18,7 +19,28 @@ try {
 
 let stages = makeStages(work.midpoints);
 
+function renderCharacterNameValidation() {
+  const duplicates = duplicateCharacterNameRows(work.fields.characterRows || []);
+  const warning = $("character-name-error");
+  warning.textContent = duplicates.size
+    ? "登場人物の名前が重複しています。「登場人物・世界設定」で該当する行の名前を変更してください。"
+    : "";
+  warning.hidden = !duplicates.size;
+  for (const [index, editor] of document.querySelectorAll("[data-character-name]").entries()) {
+    editor.setAttribute("aria-invalid", String(duplicates.has(index)));
+  }
+  $("generate").disabled = pendingTarget !== null || duplicates.size > 0;
+  $("export-settings").disabled = duplicates.size > 0;
+  return duplicates.size === 0;
+}
+
 function save() {
+  if (!renderCharacterNameValidation()) {
+    unsavedDuplicateNames = true;
+    $("save-status").textContent = "名前の重複を解消すると保存されます";
+    return;
+  }
+  unsavedDuplicateNames = false;
   if (storageError) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(work));
@@ -119,6 +141,8 @@ function characterTable(note) {
         const editor = element(isName ? "input" : "textarea");
         if (isName) {
           editor.type = "text";
+          editor.dataset.characterName = "";
+          editor.setAttribute("aria-describedby", "character-name-error");
           editor.value = characterName(character, index);
           editor.addEventListener("blur", () => { editor.value = characterName(character, index); });
         } else {
@@ -138,8 +162,8 @@ function characterTable(note) {
             && !window.confirm("この登場人物を削除しますか？")) return;
         rows.splice(index, 1);
         if (!rows.length) rows.push({});
-        save();
         renderRows(Math.min(index, rows.length - 1));
+        save();
       });
       remove.setAttribute("aria-label", (index + 1) + "人目を削除");
       row.insertCell().append(remove);
@@ -149,8 +173,8 @@ function characterTable(note) {
 
   const add = button("人物を追加", () => {
     rows.push({ name: "" });
-    save();
     renderRows(rows.length - 1);
+    save();
   });
   renderRows();
   scrollArea.append(table);
@@ -319,7 +343,7 @@ function renderProposal() {
   renderAdoption(id, entries);
   renderMidpointControls();
   const generate = $("generate");
-  generate.disabled = pendingTarget !== null;
+  renderCharacterNameValidation();
   generate.textContent = pendingTarget === id ? "生成中…" : "AI案を生成";
   $("generation-status").textContent = pendingTarget && pendingTarget !== id
     ? "別の箇所のAI案を生成中です。"
@@ -346,7 +370,7 @@ function renderProposal() {
 }
 
 async function generate() {
-  if (pendingTarget !== null) return;
+  if (!renderCharacterNameValidation() || pendingTarget !== null) return;
   const { id } = currentPassage();
   const previous = work.history[id] || [];
   const request = {
@@ -417,6 +441,7 @@ function exportManuscript() {
 }
 
 function exportSettings() {
+  if (!renderCharacterNameValidation()) return;
   const title = work.title.trim() || "タイトル未定";
   downloadMarkdown(title + " - 設定", settingsMarkdown(title, stages, work.fields));
 }
@@ -443,4 +468,10 @@ $("next-stage").addEventListener("click", () => {
 $("preview-button").addEventListener("click", openPreview);
 $("close-preview").addEventListener("click", () => $("preview").close());
 $("export").addEventListener("click", exportManuscript);
+window.addEventListener("beforeunload", event => {
+  if (unsavedDuplicateNames) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
 renderStage();
