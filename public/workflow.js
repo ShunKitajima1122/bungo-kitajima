@@ -1,8 +1,10 @@
 const characterColumns = [
   { id: "name", label: "名前", placeholder: "本名・通称" },
   { id: "gender", label: "性別" },
+  { id: "age", label: "年齢", placeholder: "例　17歳、30代、不詳" },
   { id: "appearance", label: "外見", placeholder: "服装、仕草、第一印象" },
   { id: "personality", label: "性格", placeholder: "長所、弱点、口癖" },
+  { id: "family", label: "家族構成", placeholder: "例　母、妹、離れて暮らす父" },
   { id: "other", label: "その他", placeholder: "役割、望み、人間関係" },
 ];
 
@@ -37,6 +39,7 @@ export function characterGender(character) {
 
 const openingStages = [
   {
+    id: "settings",
     title: "登場人物・世界設定",
     goal: "人物と世界の設定を書き、あらすじ案を読んで設定を掘り下げます。",
     notes: [
@@ -60,8 +63,9 @@ const openingStages = [
     ],
   },
   {
-    title: "始まりと結末",
-    goal: "冒頭と結末の構想を書き、両方を小説のシーンに仕上げます。",
+    id: "opening",
+    title: "始まり",
+    goal: "始まりの構想を書き、読者が物語に入っていける冒頭のシーンを仕上げます。",
     notes: [
       {
         label: "始まりの構想", legacy: "openingPlan",
@@ -71,27 +75,37 @@ const openingStages = [
           { id: "openingGoal", label: "主人公の目的", placeholder: "何を手に入れようとするか" },
         ],
       },
-      {
-        label: "結末の構想", legacy: "endingPlan",
-        fields: [
-          { id: "endingClimax", label: "最後の出来事", placeholder: "どんな選択や決着が待っているか" },
-          { id: "endingChange", label: "人物・世界の変化", placeholder: "誰が何を得て、何を失うか" },
-          { id: "endingImage", label: "最後の情景・余韻", placeholder: "読者にどんな光景や気持ちを残すか" },
-        ],
-      },
     ],
     passages: [
       {
         id: "opening", label: "冒頭の本文", placeholder: "冒頭のシーンを推敲します。",
         task: "冒頭の構想を基に、読者が舞台と主人公に入っていける冒頭のシーンを書く。結末の構想に照らし、必要な種を自然に置く。",
       },
-      {
-        id: "ending", label: "結末の本文", placeholder: "結末のシーンを推敲します。",
-        task: "結末の構想を基に、人物の選択とその結果が伝わる最後のシーンを書く。冒頭とのつながりを意識する。",
-      },
     ],
   },
 ];
+
+const endingStage = {
+  id: "ending",
+  title: "結末",
+  goal: "中間地点までの流れを受け、最後の選択とその結果を描くシーンを仕上げます。",
+  notes: [
+    {
+      label: "結末の構想", legacy: "endingPlan",
+      fields: [
+        { id: "endingClimax", label: "最後の出来事", placeholder: "どんな選択や決着が待っているか" },
+        { id: "endingChange", label: "人物・世界の変化", placeholder: "誰が何を得て、何を失うか" },
+        { id: "endingImage", label: "最後の情景・余韻", placeholder: "読者にどんな光景や気持ちを残すか" },
+      ],
+    },
+  ],
+  passages: [
+    {
+      id: "ending", label: "結末の本文", placeholder: "結末のシーンを推敲します。",
+      task: "結末の構想を基に、人物の選択とその結果が伝わる最後のシーンを書く。冒頭と中間地点で積み重ねた葛藤を受けた結末にする。",
+    },
+  ],
+};
 
 const opening = { id: "opening", label: "冒頭" };
 const ending = { id: "ending", label: "結末" };
@@ -140,12 +154,15 @@ export function makeStages(midpoints) {
   return [
     ...openingStages,
     {
+      id: "midpoints",
       title: "物語の中間地点",
       goal: "物語の順番に中間地点を追加し、それぞれの転機や人物の決断を描きます。",
       notes: [],
       passages: middle,
     },
+    endingStage,
     {
+      id: "whole",
       title: "物語全体",
       goal: "冒頭・各中間地点・結末の間に必要な場面を書き足し、通して読みます。",
       notes: [{ label: "書き足す場面の構想", legacy: "bridgePlan" }],
@@ -155,8 +172,8 @@ export function makeStages(midpoints) {
 }
 
 export function manuscriptOrder(stages) {
-  const middle = stages[2].passages;
-  const bridges = stages[3].passages;
+  const middle = stages.find(stage => stage.id === "midpoints").passages;
+  const bridges = stages.find(stage => stage.id === "whole").passages;
   return [opening.id, ...middle.flatMap((passage, index) => [bridges[index].id, passage.id]),
     bridges.at(-1).id, ending.id];
 }

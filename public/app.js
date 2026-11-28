@@ -2,7 +2,7 @@ import { characterGender, characterName, duplicateCharacterNameRows, genderOptio
 
 const $ = id => document.getElementById(id);
 const storageKey = "literary-kitajimaster-v1";
-const defaults = { title: "", stage: 0, selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
+const defaults = { title: "", stage: "settings", selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
 let work = defaults;
 let storageError = false;
 let unsavedDuplicateNames = false;
@@ -15,6 +15,14 @@ try {
 } catch {
   storageError = true;
   $("save-status").textContent = "保存済みの原稿を読み込めません";
+}
+
+// Older saves used numeric stage positions and stored the ending under stage 1.
+if (typeof work.stage === "number") {
+  const { 1: openingOrEnding, 2: midpoint, 3: bridge } = work.selections;
+  const openingStage = openingOrEnding === "ending" ? "ending" : "opening";
+  work.stage = ["settings", openingStage, "midpoints", "whole"][work.stage] || "settings";
+  work.selections = { midpoints: midpoint, whole: bridge };
 }
 
 let stages = makeStages(work.midpoints);
@@ -207,8 +215,12 @@ function noteGroup(note) {
   return [group];
 }
 
+function currentStageIndex() {
+  return Math.max(0, stages.findIndex(stage => stage.id === work.stage));
+}
+
 function currentStage() {
-  return stages[work.stage] || stages[0];
+  return stages[currentStageIndex()];
 }
 
 function currentPassage() {
@@ -217,36 +229,37 @@ function currentPassage() {
 }
 
 function showStage(index) {
-  work.stage = index;
+  work.stage = stages[index].id;
   save();
   renderStage();
   $("stage-title").focus();
 }
 
 function renderStage() {
-  const stage = currentStage();
+  const stageIndex = currentStageIndex();
+  const stage = stages[stageIndex];
   $("stages").replaceChildren(...stages.map((item, index) => {
     const tab = button("", () => showStage(index));
     tab.append(element("span", String(index + 1), "step-number"), element("span", item.title));
-    if (index === work.stage) tab.setAttribute("aria-current", "step");
+    if (index === stageIndex) tab.setAttribute("aria-current", "step");
     return tab;
   }));
   $("stage-title").textContent = stage.title;
   $("stage-goal").textContent = stage.goal;
 
   const previous = $("previous-stage");
-  previous.hidden = work.stage === 0;
-  if (!previous.hidden) previous.textContent = "← " + stages[work.stage - 1].title;
-  $("next-stage").textContent = work.stage === stages.length - 1
+  previous.hidden = stageIndex === 0;
+  if (!previous.hidden) previous.textContent = "← " + stages[stageIndex - 1].title;
+  $("next-stage").textContent = stageIndex === stages.length - 1
     ? "通し読みを開く"
-    : stages[work.stage + 1].title + " →";
+    : stages[stageIndex + 1].title + " →";
   renderTarget();
 }
 
 function renderTarget(focusTab = false) {
   const stage = currentStage();
   const passage = currentPassage();
-  const tabs = stage.passages.length > 1 || work.stage === 2 ? stage.passages.map(item => {
+  const tabs = stage.passages.length > 1 || stage.id === "midpoints" ? stage.passages.map(item => {
     const tab = button(item.label, () => {
       work.selections[work.stage] = item.id;
       save();
@@ -268,14 +281,14 @@ function renderTarget(focusTab = false) {
 
 function renderMidpointControls() {
   const controls = $("midpoint-controls");
-  controls.hidden = work.stage !== 2;
+  controls.hidden = currentStage().id !== "midpoints";
   $("remove-midpoint").disabled = work.midpoints.length <= 1 || pendingTarget !== null;
 }
 
 function addMidpoint() {
   const id = "midpoint-" + crypto.randomUUID();
   work.midpoints.push(id);
-  work.selections[2] = id;
+  work.selections.midpoints = id;
   stages = makeStages(work.midpoints);
   save();
   renderTarget(true);
@@ -285,7 +298,7 @@ function removeMidpoint() {
   if (work.midpoints.length <= 1 || pendingTarget !== null) return;
   const passage = currentPassage();
   const index = work.midpoints.indexOf(passage.id);
-  const precedingBridge = stages[3].passages[index];
+  const precedingBridge = stages.find(stage => stage.id === "whole").passages[index];
   if (!window.confirm(passage.label + "と、その直前の区間の構想・本文・AI案を削除しますか？")) return;
   for (const removed of [passage, precedingBridge]) {
     for (const field of removed.note.fields) delete work.fields[field.id];
@@ -295,8 +308,8 @@ function removeMidpoint() {
     notices.delete(removed.id);
   }
   work.midpoints.splice(index, 1);
-  work.selections[2] = work.midpoints[Math.min(index, work.midpoints.length - 1)];
-  if (work.selections[3] === precedingBridge.id) delete work.selections[3];
+  work.selections.midpoints = work.midpoints[Math.min(index, work.midpoints.length - 1)];
+  if (work.selections.whole === precedingBridge.id) delete work.selections.whole;
   stages = makeStages(work.midpoints);
   save();
   renderTarget(true);
@@ -460,10 +473,11 @@ $("generate").addEventListener("click", generate);
 $("add-midpoint").addEventListener("click", addMidpoint);
 $("remove-midpoint").addEventListener("click", removeMidpoint);
 $("export-settings").addEventListener("click", exportSettings);
-$("previous-stage").addEventListener("click", () => showStage(work.stage - 1));
+$("previous-stage").addEventListener("click", () => showStage(currentStageIndex() - 1));
 $("next-stage").addEventListener("click", () => {
-  if (work.stage === stages.length - 1) openPreview();
-  else showStage(work.stage + 1);
+  const stageIndex = currentStageIndex();
+  if (stageIndex === stages.length - 1) openPreview();
+  else showStage(stageIndex + 1);
 });
 $("preview-button").addEventListener("click", openPreview);
 $("close-preview").addEventListener("click", () => $("preview").close());
