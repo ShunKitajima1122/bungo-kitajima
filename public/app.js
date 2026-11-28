@@ -1,8 +1,8 @@
-import { guidanceFields, stages, manuscriptOrder } from "./workflow.js";
+import { characterGender, characterName, genderOptions, makeStages, manuscriptOrder, settingsMarkdown } from "./workflow.js";
 
 const $ = id => document.getElementById(id);
 const storageKey = "literary-kitajimaster-v1";
-const defaults = { title: "", stage: 0, selections: {}, fields: {}, guidance: {}, history: {} };
+const defaults = { title: "", stage: 0, selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
 let work = defaults;
 let storageError = false;
 let pendingTarget = null;
@@ -16,13 +16,15 @@ try {
   $("save-status").textContent = "保存済みの原稿を読み込めません";
 }
 
+let stages = makeStages(work.midpoints);
+
 function save() {
   if (storageError) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(work));
     $("save-status").textContent = "このブラウザーに保存済み";
   } catch {
-    $("save-status").textContent = "自動保存できません。通し読み画面から本文を保存できます。";
+    $("save-status").textContent = "自動保存できません。設定・構想と本文はMarkdownで保存できます。";
   }
 }
 
@@ -40,10 +42,10 @@ function button(text, action) {
   return node;
 }
 
-function noteField(field, value, update, prefix = "note-") {
+function noteField(field, value, update) {
   const group = element("div", "", "note-field");
   const label = element("label", field.label, "field-label");
-  label.htmlFor = prefix + field.id;
+  label.htmlFor = "note-" + field.id;
   const editor = element("textarea");
   editor.id = label.htmlFor;
   editor.rows = 2;
@@ -52,6 +54,38 @@ function noteField(field, value, update, prefix = "note-") {
   editor.addEventListener("input", () => update(editor.value));
   group.append(label, editor);
   return group;
+}
+
+function genderEditor(character, label) {
+  const { choice, other } = characterGender(character);
+  const select = element("select");
+  select.setAttribute("aria-label", label);
+  for (const value of genderOptions) {
+    const option = element("option", value || "未設定");
+    option.value = value;
+    select.append(option);
+  }
+  select.value = choice;
+  const custom = element("input");
+  custom.type = "text";
+  custom.placeholder = "性別を記入";
+  custom.setAttribute("aria-label", label + "の自由記述");
+  custom.value = other;
+  custom.hidden = choice !== "その他";
+  select.addEventListener("change", () => {
+    character.gender = select.value;
+    character.genderOther = custom.value;
+    custom.hidden = select.value !== "その他";
+    save();
+  });
+  custom.addEventListener("input", () => {
+    character.gender = "その他";
+    character.genderOther = custom.value;
+    save();
+  });
+  const editor = element("div", "", "gender-field");
+  editor.append(select, custom);
+  return editor;
 }
 
 function characterTable(note) {
@@ -75,16 +109,29 @@ function characterTable(note) {
     for (const [index, character] of rows.entries()) {
       const row = body.insertRow();
       for (const column of note.columns) {
-        const editor = element("textarea");
-        editor.rows = 2;
+        const cell = row.insertCell();
+        const label = (index + 1) + "人目の" + column.label;
+        if (column.id === "gender") {
+          cell.append(genderEditor(character, label));
+          continue;
+        }
+        const isName = column.id === "name";
+        const editor = element(isName ? "input" : "textarea");
+        if (isName) {
+          editor.type = "text";
+          editor.value = characterName(character, index);
+          editor.addEventListener("blur", () => { editor.value = characterName(character, index); });
+        } else {
+          editor.rows = 2;
+          editor.value = character[column.id] || "";
+        }
         editor.placeholder = column.placeholder;
-        editor.value = character[column.id] || "";
-        editor.setAttribute("aria-label", (index + 1) + "人目の" + column.label);
+        editor.setAttribute("aria-label", label);
         editor.addEventListener("input", () => {
           character[column.id] = editor.value;
           save();
         });
-        row.insertCell().append(editor);
+        cell.append(editor);
       }
       const remove = button("削除", () => {
         if (Object.values(character).some(value => value.trim())
@@ -97,11 +144,11 @@ function characterTable(note) {
       remove.setAttribute("aria-label", (index + 1) + "人目を削除");
       row.insertCell().append(remove);
     }
-    body.rows[focusIndex]?.querySelector("textarea")?.focus();
+    body.rows[focusIndex]?.querySelector("input")?.focus();
   }
 
   const add = button("人物を追加", () => {
-    rows.push({});
+    rows.push({ name: "" });
     save();
     renderRows(rows.length - 1);
   });
@@ -162,7 +209,6 @@ function renderStage() {
   }));
   $("stage-title").textContent = stage.title;
   $("stage-goal").textContent = stage.goal;
-  $("notes").replaceChildren(...stage.notes.flatMap(noteGroup));
 
   const previous = $("previous-stage");
   previous.hidden = work.stage === 0;
@@ -176,7 +222,7 @@ function renderStage() {
 function renderTarget(focusTab = false) {
   const stage = currentStage();
   const passage = currentPassage();
-  const tabs = stage.passages.length > 1 ? stage.passages.map(item => {
+  const tabs = stage.passages.length > 1 || work.stage === 2 ? stage.passages.map(item => {
     const tab = button(item.label, () => {
       work.selections[work.stage] = item.id;
       save();
@@ -187,43 +233,91 @@ function renderTarget(focusTab = false) {
   }) : [];
   $("targets").replaceChildren(...tabs);
   if (focusTab) $("targets").querySelector("[aria-current]")?.focus();
+  const notes = passage.note ? [...stage.notes, passage.note] : stage.notes;
+  $("notes").replaceChildren(...notes.flatMap(noteGroup));
   $("draft-label").textContent = passage.label;
   $("draft").placeholder = passage.placeholder;
   $("draft").value = work.fields[passage.id] || "";
-  const saved = work.guidance[passage.id];
-  const guidance = typeof saved === "string" ? { priority: saved } : (saved || {});
-  $("guidance").replaceChildren(...guidanceFields.map(field => noteField(field, guidance[field.id], value => {
-    guidance[field.id] = value;
-    work.guidance[passage.id] = guidance;
-    save();
-  }, "guidance-")));
   updateCount();
   renderProposal();
+}
+
+function renderMidpointControls() {
+  const controls = $("midpoint-controls");
+  controls.hidden = work.stage !== 2;
+  $("remove-midpoint").disabled = work.midpoints.length <= 1 || pendingTarget !== null;
+}
+
+function addMidpoint() {
+  const id = "midpoint-" + crypto.randomUUID();
+  work.midpoints.push(id);
+  work.selections[2] = id;
+  stages = makeStages(work.midpoints);
+  save();
+  renderTarget(true);
+}
+
+function removeMidpoint() {
+  if (work.midpoints.length <= 1 || pendingTarget !== null) return;
+  const passage = currentPassage();
+  const index = work.midpoints.indexOf(passage.id);
+  const precedingBridge = stages[3].passages[index];
+  if (!window.confirm(passage.label + "と、その直前の区間の構想・本文・AI案を削除しますか？")) return;
+  for (const removed of [passage, precedingBridge]) {
+    for (const field of removed.note.fields) delete work.fields[field.id];
+    if (removed.note.legacy) delete work.fields[removed.note.legacy];
+    delete work.fields[removed.id];
+    delete work.history[removed.id];
+    notices.delete(removed.id);
+  }
+  work.midpoints.splice(index, 1);
+  work.selections[2] = work.midpoints[Math.min(index, work.midpoints.length - 1)];
+  if (work.selections[3] === precedingBridge.id) delete work.selections[3];
+  stages = makeStages(work.midpoints);
+  save();
+  renderTarget(true);
 }
 
 function updateCount() {
   $("character-count").textContent = Array.from($("draft").value).length + " 字";
 }
 
-function proposalDetails(entry, heading, target) {
+function proposalDetails(entry, heading) {
   const details = element("details", "", "proposal");
   details.append(element("summary", heading), element("div", entry.text, "proposal-text"));
   if (entry.incomplete) details.append(element("p", "生成が途中で終了した案です。", "muted"));
-  const insert = button("この案を原稿欄に入れる", () => {
+  return details;
+}
+
+function renderAdoption(target, entries) {
+  const container = $("adoption");
+  container.replaceChildren();
+  if (!entries.length) return;
+
+  const versions = element("select");
+  versions.setAttribute("aria-label", "原稿に取り込むAI案");
+  for (const [index, entry] of entries.entries()) {
+    const option = element("option", "第 " + entry.round + " 稿" + (index === 0 ? "（最新）" : ""));
+    option.value = String(index);
+    versions.append(option);
+  }
+  if (entries.length > 1) container.append(versions);
+  container.append(button("AI案を原稿欄に入れる", () => {
     if (work.fields[target]?.trim() && !window.confirm("この案で原稿欄を置き換えますか？")) return;
+    const entry = entries[Number(versions.value)];
     work.fields[target] = entry.text;
     $("draft").value = entry.text;
     updateCount();
     save();
     $("draft").focus();
-  });
-  details.append(insert);
-  return details;
+  }));
 }
 
 function renderProposal() {
   const { id } = currentPassage();
   const entries = work.history[id] || [];
+  renderAdoption(id, entries);
+  renderMidpointControls();
   const generate = $("generate");
   generate.disabled = pendingTarget !== null;
   generate.textContent = pendingTarget === id ? "生成中…" : "AI案を生成";
@@ -238,14 +332,14 @@ function renderProposal() {
     return;
   }
   const [latest, ...older] = entries;
-  const current = proposalDetails(latest, "最新の案 · 第 " + latest.round + " 稿", id);
+  const current = proposalDetails(latest, "最新の案 · 第 " + latest.round + " 稿");
   current.open = true;
   container.append(current);
   if (older.length) {
     const history = element("details", "", "history");
     history.append(
       element("summary", "過去のAI案（" + older.length + " 件）"),
-      ...older.map(entry => proposalDetails(entry, "第 " + entry.round + " 稿", id)),
+      ...older.map(entry => proposalDetails(entry, "第 " + entry.round + " 稿")),
     );
     container.append(history);
   }
@@ -257,9 +351,9 @@ async function generate() {
   const previous = work.history[id] || [];
   const request = {
     target: id,
+    title: work.title,
     fields: work.fields,
-    guidance: work.guidance[id] || {},
-    prior: previous[0]?.text || "",
+    midpoints: work.midpoints,
   };
   pendingTarget = id;
   notices.delete(id);
@@ -294,7 +388,7 @@ async function generate() {
 }
 
 function manuscriptSections() {
-  return manuscriptOrder.map(id => work.fields[id]?.trim() || "").filter(Boolean);
+  return manuscriptOrder(stages).map(id => work.fields[id]?.trim() || "").filter(Boolean);
 }
 
 function openPreview() {
@@ -308,15 +402,23 @@ function openPreview() {
   $("preview").showModal();
 }
 
-function exportManuscript() {
-  const title = work.title.trim() || "タイトル未定";
-  const markdown = "# " + title + "\n\n" + manuscriptSections().join("\n\n") + "\n";
+function downloadMarkdown(filename, markdown) {
   const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
   const link = element("a");
   link.href = url;
-  link.download = (title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 80) || "原稿") + ".md";
+  link.download = (filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 80) || "原稿") + ".md";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportManuscript() {
+  const title = work.title.trim() || "タイトル未定";
+  downloadMarkdown(title, "# " + title + "\n\n" + manuscriptSections().join("\n\n") + "\n");
+}
+
+function exportSettings() {
+  const title = work.title.trim() || "タイトル未定";
+  downloadMarkdown(title + " - 設定", settingsMarkdown(title, stages, work.fields));
 }
 
 $("work-title").value = work.title;
@@ -330,6 +432,9 @@ $("draft").addEventListener("input", event => {
   save();
 });
 $("generate").addEventListener("click", generate);
+$("add-midpoint").addEventListener("click", addMidpoint);
+$("remove-midpoint").addEventListener("click", removeMidpoint);
+$("export-settings").addEventListener("click", exportSettings);
 $("previous-stage").addEventListener("click", () => showStage(work.stage - 1));
 $("next-stage").addEventListener("click", () => {
   if (work.stage === stages.length - 1) openPreview();
@@ -339,9 +444,3 @@ $("preview-button").addEventListener("click", openPreview);
 $("close-preview").addEventListener("click", () => $("preview").close());
 $("export").addEventListener("click", exportManuscript);
 renderStage();
-fetch("/api/status")
-  .then(response => response.json())
-  .then(({ configured }) => {
-    $("api-status").textContent = configured ? "OpenAI API" : "APIキー未設定";
-  })
-  .catch(() => { $("api-status").textContent = "接続状態を確認できません"; });

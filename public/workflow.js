@@ -1,18 +1,25 @@
 const characterColumns = [
   { id: "name", label: "名前", placeholder: "本名・通称" },
-  { id: "gender", label: "性別", placeholder: "自由記述" },
+  { id: "gender", label: "性別" },
   { id: "appearance", label: "外見", placeholder: "服装、仕草、第一印象" },
   { id: "personality", label: "性格", placeholder: "長所、弱点、口癖" },
   { id: "other", label: "その他", placeholder: "役割、望み、人間関係" },
 ];
 
-export const guidanceFields = [
-  { id: "priority", label: "優先したいこと", placeholder: "例　主人公の迷いを会話から伝える" },
-  { id: "keep", label: "残したいこと", placeholder: "例　最後の台詞はそのまま" },
-  { id: "style", label: "文体・分量", placeholder: "例　一人称で800字程度" },
-];
+export const genderOptions = ["", "女性", "男性", "ノンバイナリー", "ジェンダーフルイド", "無性別", "その他"];
 
-export const stages = [
+export function characterName(character, index) {
+  return character.name?.trim() || "人物" + (index + 1);
+}
+
+export function characterGender(character) {
+  const value = character.gender || "";
+  return genderOptions.includes(value)
+    ? { choice: value, other: character.genderOther || "" }
+    : { choice: "その他", other: value };
+}
+
+const openingStages = [
   {
     title: "登場人物・世界観",
     goal: "人物と世界の設定を書き、あらすじ案を読んで設定を掘り下げます。",
@@ -68,62 +75,75 @@ export const stages = [
       },
     ],
   },
-  {
-    title: "物語の中間地点",
-    goal: "人物の決断や物語の転機を決め、冒頭と結末をつなぐ中盤のシーンを作ります。",
-    notes: [
-      {
-        label: "中盤の構想", legacy: "midpointPlan",
-        fields: [
-          { id: "midpointTurn", label: "転機", placeholder: "何が明らかになり、流れが変わるか" },
-          { id: "midpointChoice", label: "人物の決断", placeholder: "誰が何を選び、何を引き受けるか" },
-          { id: "midpointAftermath", label: "決断後の変化", placeholder: "目的や関係がどう変わるか" },
-        ],
-      },
-    ],
-    passages: [
-      {
-        id: "midpoint", label: "中盤の本文", placeholder: "物語の転機になるシーンを推敲します。",
-        task: "中盤の構想を基に、冒頭から生じた葛藤を動かし、結末への流れを決める中盤のシーンを書く。",
-      },
-    ],
-  },
-  {
-    title: "物語全体",
-    goal: "冒頭・中盤・結末の間に必要な場面を書き足し、通して読みます。",
-    notes: [
-      {
-        label: "冒頭から中盤までの構想",
-        fields: [
-          { id: "firstBridgeScenes", label: "出来事・場面の順番", placeholder: "転機までに何がどの順に起こるか" },
-          { id: "firstBridgeConflict", label: "障害・関係の変化", placeholder: "主人公の目的を誰が、何が妨げるか" },
-          { id: "firstBridgeSetups", label: "置いておきたい伏線", placeholder: "後の場面で意味を持つ手がかりは何か" },
-        ],
-      },
-      {
-        label: "中盤から結末までの構想",
-        fields: [
-          { id: "secondBridgeScenes", label: "出来事・場面の順番", placeholder: "決着までに何がどの順に起こるか" },
-          { id: "secondBridgeConflict", label: "最後の選択への道筋", placeholder: "何が最後の選択を難しくするか" },
-          { id: "secondBridgePayoffs", label: "回収したい伏線", placeholder: "どの手がかりが、いつ意味を持つか" },
-        ],
-      },
-      { label: "書き足す場面の構想", legacy: "bridgePlan" },
-    ],
-    passages: [
-      {
-        id: "firstBridge", label: "冒頭から中盤まで", placeholder: "冒頭の直後から、中盤のシーンの直前までの本文を書きます。",
-        task: "既存の冒頭の直後から中盤のシーンの直前までの本文を書く。両端の場面を再掲せず、必要なら場面を分け、人物の変化が自然につながるようにする。",
-      },
-      {
-        id: "secondBridge", label: "中盤から結末まで", placeholder: "中盤の直後から、結末のシーンの直前までの本文を書きます。",
-        task: "既存の中盤の直後から結末のシーンの直前までの本文を書く。両端の場面を再掲せず、必要なら場面を分け、最後の選択に向けて葛藤や伏線を進める。",
-      },
-    ],
-  },
 ];
 
-export const manuscriptOrder = ["opening", "firstBridge", "midpoint", "secondBridge", "ending"];
+const opening = { id: "opening", label: "冒頭" };
+const ending = { id: "ending", label: "結末" };
+
+function midpointPassage(id, index) {
+  const label = "中間地点 " + (index + 1);
+  return {
+    id, label,
+    placeholder: label + "のシーンを推敲します。",
+    task: label + "の構想を基に、物語のこの地点で起きる転機と人物の決断を小説のシーンとして書く。",
+    note: {
+      label: label + "の構想",
+      legacy: id === "midpoint" ? "midpointPlan" : undefined,
+      fields: [
+        { id: id + "Turn", label: "転機", placeholder: "何が明らかになり、流れが変わるか" },
+        { id: id + "Choice", label: "人物の決断", placeholder: "誰が何を選び、何を引き受けるか" },
+        { id: id + "Aftermath", label: "決断後の変化", placeholder: "目的や関係がどう変わるか" },
+      ],
+    },
+  };
+}
+
+function bridgePassage(from, to) {
+  const id = to.id === "ending" ? "secondBridge" : to.id === "midpoint" ? "firstBridge" : "bridge-to-" + to.id;
+  const label = from.label + " → " + to.label;
+  const last = to.id === "ending";
+  return {
+    id, label,
+    placeholder: from.label + "の直後から" + to.label + "の直前までの本文を書きます。",
+    task: from.label + "の直後から" + to.label + "の直前までの本文を書く。両端の場面を再掲せず、必要なら場面を分け、人物の変化や伏線を自然につなぐ。",
+    note: {
+      label: label + "の構想",
+      fields: [
+        { id: id + "Scenes", label: "出来事・場面の順番", placeholder: "どの出来事が、どの順番で起こるか" },
+        { id: id + "Conflict", label: last ? "最後の選択への道筋" : "障害・関係の変化", placeholder: "何が主人公の目的を妨げるか" },
+        { id: id + (last ? "Payoffs" : "Setups"), label: last ? "回収したい伏線" : "置いておきたい伏線", placeholder: "どの手がかりが、いつ意味を持つか" },
+      ],
+    },
+  };
+}
+
+export function makeStages(midpoints) {
+  const middle = midpoints.map(midpointPassage);
+  const anchors = [opening, ...middle, ending];
+  const bridges = anchors.slice(1).map((to, index) => bridgePassage(anchors[index], to));
+  return [
+    ...openingStages,
+    {
+      title: "物語の中間地点",
+      goal: "物語の順番に中間地点を追加し、それぞれの転機や人物の決断を描きます。",
+      notes: [],
+      passages: middle,
+    },
+    {
+      title: "物語全体",
+      goal: "冒頭・各中間地点・結末の間に必要な場面を書き足し、通して読みます。",
+      notes: [{ label: "書き足す場面の構想", legacy: "bridgePlan" }],
+      passages: bridges,
+    },
+  ];
+}
+
+export function manuscriptOrder(stages) {
+  const middle = stages[2].passages;
+  const bridges = stages[3].passages;
+  return [opening.id, ...middle.flatMap((passage, index) => [bridges[index].id, passage.id]),
+    bridges.at(-1).id, ending.id];
+}
 
 function textValue(values, id) {
   const value = Object.hasOwn(values, id) ? values[id] : "";
@@ -142,6 +162,10 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function stageNotes(stage) {
+  return [...stage.notes, ...stage.passages.flatMap(passage => passage.note ? [passage.note] : [])];
+}
+
 function noteEntries(note, fields) {
   const entries = textEntries(fields, note.fields || []);
   if (note.legacy) {
@@ -150,47 +174,86 @@ function noteEntries(note, fields) {
   if (note.columns) {
     const rows = Object.hasOwn(fields, note.id) ? fields[note.id] : [];
     if (!Array.isArray(rows)) throw new TypeError("登場人物の形式が無効です。");
-    const people = rows.flatMap(row => {
+    const people = rows.flatMap((row, index) => {
       if (!isRecord(row)) throw new TypeError("登場人物の形式が無効です。");
-      const cells = textEntries(row, note.columns);
-      return cells.length ? [Object.fromEntries(cells)] : [];
+      const gender = characterGender({
+        gender: textValue(row, "gender"),
+        genderOther: textValue(row, "genderOther"),
+      });
+      const cells = textEntries({
+        ...row,
+        gender: gender.choice === "その他" ? gender.other.trim() || gender.choice : gender.choice,
+      }, note.columns);
+      if (!cells.length && !Object.hasOwn(row, "name")) return [];
+      return [{ 名前: characterName(row, index), ...Object.fromEntries(cells.filter(([label]) => label !== "名前")) }];
     });
     if (people.length) entries.unshift(["人物一覧", people]);
   }
   return entries.length ? [[note.label, Object.fromEntries(entries)]] : [];
 }
 
-export function makeGenerationRequest({ target, fields, guidance, prior }) {
-  const stageIndex = stages.findIndex(stage => stage.passages.some(passage => passage.id === target));
-  if (stageIndex < 0 || !isRecord(fields)
-      || !(typeof guidance === "string" || isRecord(guidance)) || typeof prior !== "string") {
+function escapeTableCell(value) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll("\\", "\\\\").replaceAll("|", "\\|").replace(/\r?\n/g, "<br>");
+}
+
+export function settingsMarkdown(title, stages, fields) {
+  const blocks = ["# " + title + " — 設定・構想"];
+  for (const stage of stages) {
+    const notes = stageNotes(stage).flatMap(note => noteEntries(note, fields));
+    const synopsis = stage.passages.some(passage => passage.id === "synopsis") && fields.synopsis?.trim();
+    if (!notes.length && !synopsis) continue;
+    blocks.push("## " + stage.title);
+    for (const [label, entries] of notes) {
+      blocks.push("### " + label);
+      for (const [field, value] of Object.entries(entries)) {
+        if (Array.isArray(value)) {
+          const columns = characterColumns.map(column => column.label);
+          const row = cells => "| " + cells.map(escapeTableCell).join(" | ") + " |";
+          blocks.push([row(columns), row(columns.map(() => "---")),
+            ...value.map(character => row(columns.map(column => character[column] || "")))].join("\n"));
+        } else {
+          blocks.push("#### " + field + "\n\n" + value);
+        }
+      }
+    }
+    if (synopsis) blocks.push("### あらすじ\n\n" + fields.synopsis);
+  }
+  return blocks.join("\n\n") + "\n";
+}
+
+export function makeGenerationRequest({ target, title = "", fields, midpoints = ["midpoint"] }) {
+  if (!isRecord(fields) || typeof title !== "string" || !Array.isArray(midpoints)
+      || !midpoints.length || new Set(midpoints).size !== midpoints.length
+      || midpoints.some(id => typeof id !== "string" || !/^midpoint(?:-[0-9a-f-]{36})?$/.test(id))) {
     throw new TypeError("生成に必要な情報が無効です。");
   }
+  const stages = makeStages(midpoints);
+  const passage = stages.flatMap(stage => stage.passages).find(item => item.id === target);
+  if (!passage) throw new TypeError("執筆する箇所が見つかりません。");
 
-  const stage = stages[stageIndex];
-  const passage = stage.passages.find(item => item.id === target);
-  const context = Object.fromEntries(stages.slice(0, stageIndex + 1).map(item => [
-    item.title,
-    Object.fromEntries([
-      ...item.notes.flatMap(note => noteEntries(note, fields)),
-      ...textEntries(fields, item.passages),
-    ]),
-  ]));
+  const context = Object.fromEntries(stages.flatMap(stage => {
+    const entries = [
+      ...stageNotes(stage).flatMap(note => noteEntries(note, fields)),
+      ...textEntries(fields, stage.passages),
+    ];
+    return entries.length ? [[stage.title, Object.fromEntries(entries)]] : [];
+  }));
   const input = JSON.stringify({
+    作品名: title,
+    執筆する箇所: passage.label,
     作者の原稿と設定: context,
-    今回の要望: typeof guidance === "string" ? guidance : Object.fromEntries(textEntries(guidance, guidanceFields)),
-    前回のAI案: prior,
   });
 
   if (input.length > 100_000) {
-    throw new TypeError("生成に送る文章が長すぎます。今回の要望や原稿の長さを見直してください。");
+    throw new TypeError("生成に送る文章が長すぎます。原稿の長さを見直してください。");
   }
 
   return {
     input,
     instructions: [
       "あなたは日本語で書く小説の共同執筆者です。作者が選択して推敲できる文章案を返してください。",
-      "作者が書いた設定・本文と今回の要望を尊重してください。前回のAI案は比較用の参考です。",
+      "作者が書いた設定、構想、本文と場面の順序を尊重し、指定箇所の前後が自然につながる文章を作ってください。",
       "対象の文章だけを、前置きや解説を付けずに出力してください。すでに対象の下書きがあれば、作者の意図を残しながら推敲した全文を出力してください。",
       passage.task,
     ].join("\n"),
