@@ -39,8 +39,10 @@
       </div>
       <div class="card assistant">
         <div class="panel-heading"><h2>AIの提案</h2><span id="api-status"></span></div>
-        <label class="field-label" for="guidance">今回の要望 <span>任意</span></label>
-        <textarea id="guidance" rows="2" placeholder="例　主人公の迷いを会話から伝えたい"></textarea>
+        <fieldset class="guidance">
+          <legend>今回の要望 <span>任意</span></legend>
+          <div class="note-fields" id="guidance"></div>
+        </fieldset>
         <div class="generation-actions">
           <button type="button" class="primary" id="generate">AI案を生成</button>
           <span id="generation-status" role="status"></span>

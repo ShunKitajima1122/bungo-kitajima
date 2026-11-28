@@ -1,4 +1,4 @@
-import { stages, manuscriptOrder } from "./workflow.js";
+import { guidanceFields, stages, manuscriptOrder } from "./workflow.js";
 
 const $ = id => document.getElementById(id);
 const storageKey = "literary-kitajimaster-v1";
@@ -40,6 +40,102 @@ function button(text, action) {
   return node;
 }
 
+function noteField(field, value, update, prefix = "note-") {
+  const group = element("div", "", "note-field");
+  const label = element("label", field.label, "field-label");
+  label.htmlFor = prefix + field.id;
+  const editor = element("textarea");
+  editor.id = label.htmlFor;
+  editor.rows = 2;
+  editor.placeholder = field.placeholder || "";
+  editor.value = value || "";
+  editor.addEventListener("input", () => update(editor.value));
+  group.append(label, editor);
+  return group;
+}
+
+function characterTable(note) {
+  const rows = work.fields[note.id] ||= [{}];
+  const scrollArea = element("div", "", "character-table-scroll");
+  scrollArea.setAttribute("role", "region");
+  scrollArea.setAttribute("aria-label", "登場人物の表");
+  scrollArea.tabIndex = 0;
+  const table = element("table", "", "character-table");
+  table.setAttribute("aria-label", "登場人物");
+  const heading = table.createTHead().insertRow();
+  for (const label of [...note.columns.map(column => column.label), "操作"]) {
+    const cell = element("th", label);
+    cell.scope = "col";
+    heading.append(cell);
+  }
+  const body = table.createTBody();
+
+  function renderRows(focusIndex) {
+    body.replaceChildren();
+    for (const [index, character] of rows.entries()) {
+      const row = body.insertRow();
+      for (const column of note.columns) {
+        const editor = element("textarea");
+        editor.rows = 2;
+        editor.placeholder = column.placeholder;
+        editor.value = character[column.id] || "";
+        editor.setAttribute("aria-label", (index + 1) + "人目の" + column.label);
+        editor.addEventListener("input", () => {
+          character[column.id] = editor.value;
+          save();
+        });
+        row.insertCell().append(editor);
+      }
+      const remove = button("削除", () => {
+        if (Object.values(character).some(value => value.trim())
+            && !window.confirm("この登場人物を削除しますか？")) return;
+        rows.splice(index, 1);
+        if (!rows.length) rows.push({});
+        save();
+        renderRows(Math.min(index, rows.length - 1));
+      });
+      remove.setAttribute("aria-label", (index + 1) + "人目を削除");
+      row.insertCell().append(remove);
+    }
+    body.rows[focusIndex]?.querySelector("textarea")?.focus();
+  }
+
+  const add = button("人物を追加", () => {
+    rows.push({});
+    save();
+    renderRows(rows.length - 1);
+  });
+  renderRows();
+  scrollArea.append(table);
+  const layout = element("div", "", "character-table-layout");
+  layout.append(scrollArea, add);
+  return layout;
+}
+
+function noteGroup(note) {
+  const legacyText = note.legacy && work.fields[note.legacy];
+  if (!note.columns && !note.fields && !legacyText?.trim()) return [];
+  const group = element("section", "", "note-group");
+  group.append(element("h2", note.label));
+  if (note.columns) group.append(characterTable(note));
+  if (note.fields) {
+    const fields = element("div", "", "note-fields");
+    fields.append(...note.fields.map(field => noteField(field, work.fields[field.id], value => {
+      work.fields[field.id] = value;
+      save();
+    })));
+    group.append(fields);
+  }
+  if (legacyText?.trim()) {
+    const field = { id: note.legacy, label: "以前のメモ" };
+    group.append(noteField(field, legacyText, value => {
+      work.fields[field.id] = value;
+      save();
+    }));
+  }
+  return [group];
+}
+
 function currentStage() {
   return stages[work.stage] || stages[0];
 }
@@ -66,22 +162,7 @@ function renderStage() {
   }));
   $("stage-title").textContent = stage.title;
   $("stage-goal").textContent = stage.goal;
-  $("notes").replaceChildren(...stage.notes.map(note => {
-    const group = element("div", "", "note-field");
-    const label = element("label", note.label, "field-label");
-    label.htmlFor = "note-" + note.id;
-    const editor = element("textarea");
-    editor.id = label.htmlFor;
-    editor.rows = 3;
-    editor.placeholder = note.placeholder;
-    editor.value = work.fields[note.id] || "";
-    editor.addEventListener("input", () => {
-      work.fields[note.id] = editor.value;
-      save();
-    });
-    group.append(label, editor);
-    return group;
-  }));
+  $("notes").replaceChildren(...stage.notes.flatMap(noteGroup));
 
   const previous = $("previous-stage");
   previous.hidden = work.stage === 0;
@@ -109,7 +190,13 @@ function renderTarget(focusTab = false) {
   $("draft-label").textContent = passage.label;
   $("draft").placeholder = passage.placeholder;
   $("draft").value = work.fields[passage.id] || "";
-  $("guidance").value = work.guidance[passage.id] || "";
+  const saved = work.guidance[passage.id];
+  const guidance = typeof saved === "string" ? { priority: saved } : (saved || {});
+  $("guidance").replaceChildren(...guidanceFields.map(field => noteField(field, guidance[field.id], value => {
+    guidance[field.id] = value;
+    work.guidance[passage.id] = guidance;
+    save();
+  }, "guidance-")));
   updateCount();
   renderProposal();
 }
@@ -171,7 +258,7 @@ async function generate() {
   const request = {
     target: id,
     fields: work.fields,
-    guidance: work.guidance[id] || "",
+    guidance: work.guidance[id] || {},
     prior: previous[0]?.text || "",
   };
   pendingTarget = id;
@@ -240,10 +327,6 @@ $("work-title").addEventListener("input", event => {
 $("draft").addEventListener("input", event => {
   work.fields[currentPassage().id] = event.target.value;
   updateCount();
-  save();
-});
-$("guidance").addEventListener("input", event => {
-  work.guidance[currentPassage().id] = event.target.value;
   save();
 });
 $("generate").addEventListener("click", generate);
