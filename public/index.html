@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文机 | 小説執筆支援</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">文</span><span>文机</span><span class="brand-label">小説執筆支援</span></div>
+      <div class="header-actions">
+        <span id="save-status" role="status">このブラウザーに保存</span>
+        <button type="button" id="preview-button">通し読み</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="title-block">
+      <label for="work-title">作品名</label>
+      <input id="work-title" type="text" placeholder="タイトル未定" maxlength="150">
+    </div>
+    <nav id="stages" aria-label="執筆段階"></nav>
+    <section class="stage-heading" aria-labelledby="stage-title">
+      <h1 id="stage-title" tabindex="-1"></h1>
+      <p id="stage-goal"></p>
+    </section>
+    <section class="notes card" aria-label="作者の設定と構想" id="notes"></section>
+    <nav id="targets" aria-label="執筆する箇所"></nav>
+    <section class="writing" aria-label="原稿とAI案">
+      <div class="card editor">
+        <div class="panel-heading">
+          <h2><label id="draft-label" for="draft"></label></h2>
+          <output id="character-count" for="draft"></output>
+        </div>
+        <textarea id="draft" class="manuscript"></textarea>
+      </div>
+      <div class="card assistant">
+        <div class="panel-heading"><h2>AIの提案</h2><span id="api-status"></span></div>
+        <label class="field-label" for="guidance">今回の要望 <span>任意</span></label>
+        <textarea id="guidance" rows="2" placeholder="例　主人公の迷いを会話から伝えたい"></textarea>
+        <div class="generation-actions">
+          <button type="button" class="primary" id="generate">AI案を生成</button>
+          <span id="generation-status" role="status"></span>
+        </div>
+        <div id="proposal"></div>
+      </div>
+    </section>
+    <div class="stage-footer">
+      <button type="button" id="previous-stage"></button>
+      <button type="button" id="next-stage"></button>
+    </div>
+  </main>
+  <dialog id="preview" aria-labelledby="preview-title">
+    <div class="panel-heading">
+      <h2 id="preview-title"></h2>
+      <button type="button" id="close-preview">閉じる</button>
+    </div>
+    <p id="preview-status"></p>
+    <div id="preview-text" class="reading"></div>
+    <button type="button" class="primary" id="export">本文を Markdown で保存</button>
+  </dialog>
+</body>
+</html>
