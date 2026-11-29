@@ -1,6 +1,7 @@
 import { characterGender, characterName, duplicateCharacterNameRows, genderOptions, makeStages, manuscriptOrder, settingsMarkdown } from "./workflow.js";
 
 const $ = id => document.getElementById(id);
+// Keep the original key so saved manuscripts survive the rename.
 const storageKey = "literary-kitajimaster-v1";
 const defaults = { title: "", stage: "settings", selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
 let work = defaults;

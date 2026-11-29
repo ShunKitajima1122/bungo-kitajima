@@ -110,5 +110,5 @@ createServer(async (request, response) => {
     json(response, 500, { error: "画面ファイルを読み込めませんでした。" });
   }
 }).listen(port, host, () => {
-  console.log("Literary Kitajimasterを起動しました。 http://" + host + ":" + port);
+  console.log("bungo-kitajima（文豪北島）を起動しました。 http://" + host + ":" + port);
 });

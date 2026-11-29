@@ -1,4 +1,4 @@
-# Literary Kitajimaster — 小説執筆支援ツール
+# bungo-kitajima（文豪北島） — 小説執筆支援ツール
 
 設定や構想を書く → AI案を生成する → 作者が設定と本文を推敲する、という往復で小説を書き進めるローカルのブラウザーアプリです。
 
@@ -7,8 +7,8 @@
 Node.js 22 以上と、AI生成を使う場合は OpenAI API キーが必要です。追加パッケージのインストールは不要です。
 
 ```sh
-git clone https://github.com/ShunKitajima1122/literary-kitajimaster.git
-cd literary-kitajimaster
+git clone https://github.com/ShunKitajima1122/bungo-kitajima.git
+cd bungo-kitajima
 ```
 
 プロジェクト直下に `.env` を作成して起動します。`.env` は Git の管理対象外です。
