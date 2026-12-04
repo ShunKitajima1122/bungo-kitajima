@@ -5,7 +5,7 @@ import { makeGenerationRequest } from "./public/workflow.js";
 const host = "127.0.0.1";
 const port = Number(process.env.PORT || 8787);
 const apiKey = process.env.OPENAI_API_KEY;
-const model = process.env.OPENAI_MODEL || "gpt-5-nano";
+const model = process.env.OPENAI_MODEL || "gpt-6-luna";
 const root = new URL("./public/", import.meta.url);
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
