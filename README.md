@@ -19,6 +19,16 @@ cp .env.example .env
 
 AI生成を使う場合は、`.env` の `OPENAI_API_KEY=` に発行した API キーを記入してから起動します。
 
+PowerShell 7 では、プロジェクト直下で次のコマンドを実行します。
+
+```powershell
+.\start.ps1
+```
+
+起動スクリプトはプロジェクト直下に `.env` があれば読み込みます。AIを使わずに編集する場合は、`.env` を作成せずに起動できます。
+
+ほかのシェルでは、`.env` を使う場合は次のコマンドで起動します。
+
 ```sh
 node --env-file=.env server.js
 ```
