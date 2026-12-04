@@ -11,11 +11,13 @@ git clone https://github.com/ShunKitajima1122/bungo-kitajima.git
 cd bungo-kitajima
 ```
 
-プロジェクト直下に `.env` を作成して起動します。`.env` は Git の管理対象外です。
+初回はプロジェクト直下の `.env.example` を `.env` にコピーします。`.env` は Git の管理対象外です。
 
-```dotenv
-OPENAI_API_KEY=発行したAPIキー
+```sh
+cp .env.example .env
 ```
+
+AI生成を使う場合は、`.env` の `OPENAI_API_KEY=` に発行した API キーを記入してから起動します。
 
 ```sh
 node --env-file=.env server.js
