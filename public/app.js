@@ -1,32 +1,125 @@
 import { characterGender, characterName, duplicateCharacterNameRows, genderOptions, makeStages, manuscriptOrder, settingsMarkdown } from "./workflow.js";
+import { emptyProject, normalizeProject } from "./project-state.js";
 
 const $ = id => document.getElementById(id);
 // Keep the original key so saved manuscripts survive the rename.
 const storageKey = "literary-kitajimaster-v1";
-const defaults = { title: "", stage: "settings", selections: {}, fields: {}, midpoints: ["midpoint"], history: {} };
-let work = defaults;
+const serverSave = location.protocol === "https:";
+let work = emptyProject();
+let stages = makeStages(work.midpoints);
 let storageError = false;
 let unsavedDuplicateNames = false;
 let pendingTarget = null;
 const notices = new Map();
+let username = "";
+let revision = null;
+let editVersion = 0;
+let savedVersion = 0;
+let saveTimer;
+let saving = false;
+let conflict = false;
+let localImport = null;
 
-try {
+function readBrowserProject() {
   const saved = localStorage.getItem(storageKey);
-  if (saved) work = { ...defaults, ...JSON.parse(saved) };
-} catch {
-  storageError = true;
-  $("save-status").textContent = "保存済みの原稿を読み込めません";
+  return saved ? normalizeProject(JSON.parse(saved)) : null;
 }
 
-// Older saves used numeric stage positions and stored the ending under stage 1.
-if (typeof work.stage === "number") {
-  const { 1: openingOrEnding, 2: midpoint, 3: bridge } = work.selections;
-  const openingStage = openingOrEnding === "ending" ? "ending" : "opening";
-  work.stage = ["settings", openingStage, "midpoints", "whole"][work.stage] || "settings";
-  work.selections = { midpoints: midpoint, whole: bridge };
+function setSaveStatus(message) {
+  $("save-status").textContent = username ? username + " · " + message : message;
 }
 
-let stages = makeStages(work.midpoints);
+function showStorageAction(label, action) {
+  const control = $("storage-action");
+  control.hidden = !action;
+  control.textContent = label;
+  control.onclick = action;
+}
+
+async function initializeStorage() {
+  setSaveStatus("原稿を読み込んでいます…");
+  showStorageAction("", null);
+  if (serverSave) {
+    try {
+      const response = await fetch("/api/project", { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok || !response.headers.has("etag")) throw new Error("Load failed");
+      const data = await response.json();
+      work = data.work === null ? emptyProject() : normalizeProject(data.work);
+      username = data.username;
+      revision = response.headers.get("etag");
+      if (data.work === null) {
+        try { localImport = readBrowserProject(); } catch { /* Server editing is still available. */ }
+        $("import-local").hidden = !localImport;
+      }
+      setSaveStatus(data.work === null ? "サーバーに自動保存" : "サーバーに保存済み");
+    } catch {
+      setSaveStatus("サーバーの原稿を読み込めません");
+      showStorageAction("読み込みを再試行", initializeStorage);
+      return;
+    }
+  } else {
+    try {
+      work = readBrowserProject() || emptyProject();
+      setSaveStatus("このブラウザーに保存");
+    } catch {
+      storageError = true;
+      setSaveStatus("保存済みの原稿を読み込めません");
+    }
+  }
+
+  stages = makeStages(work.midpoints);
+  $("work-title").value = work.title;
+  renderStage();
+  document.querySelector("main").inert = false;
+  $("preview-button").disabled = false;
+}
+
+function queueRemoteSave() {
+  clearTimeout(saveTimer);
+  if (!saving && !conflict) saveTimer = setTimeout(saveRemoteProject, 400);
+}
+
+async function saveRemoteProject() {
+  if (saving || conflict || editVersion === savedVersion || !renderCharacterNameValidation()) return;
+  saving = true;
+  const version = editVersion;
+  setSaveStatus("サーバーに保存中…");
+  showStorageAction("", null);
+  try {
+    const response = await fetch("/api/project", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": revision },
+      body: JSON.stringify(work),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 412) {
+      conflict = true;
+      setSaveStatus("他の端末の変更と競合しました");
+      $("backup-work").hidden = false;
+      showStorageAction("サーバー版を開く", () => {
+        if (!window.confirm("この画面の未保存の編集を破棄し、サーバー版を開きますか？")) return;
+        savedVersion = editVersion;
+        unsavedDuplicateNames = false;
+        location.reload();
+      });
+      return;
+    }
+    if (!response.ok || !response.headers.has("etag")) throw new Error("Save failed");
+    revision = response.headers.get("etag");
+    savedVersion = version;
+    $("backup-work").hidden = true;
+    $("import-local").hidden = true;
+    setSaveStatus(unsavedDuplicateNames ? "名前の重複を解消すると保存されます" : "サーバーに保存済み");
+  } catch {
+    setSaveStatus("サーバーに保存できませんでした");
+    $("backup-work").hidden = false;
+    showStorageAction("保存を再試行", saveRemoteProject);
+    return;
+  } finally {
+    saving = false;
+  }
+  if (editVersion !== savedVersion && !unsavedDuplicateNames) queueRemoteSave();
+}
 
 function renderCharacterNameValidation() {
   const duplicates = duplicateCharacterNameRows(work.fields.characterRows || []);
@@ -46,16 +139,26 @@ function renderCharacterNameValidation() {
 function save() {
   if (!renderCharacterNameValidation()) {
     unsavedDuplicateNames = true;
-    $("save-status").textContent = "名前の重複を解消すると保存されます";
+    setSaveStatus("名前の重複を解消すると保存されます");
     return;
   }
   unsavedDuplicateNames = false;
+  if (serverSave) {
+    editVersion++;
+    if (conflict) {
+      setSaveStatus("他の端末の変更と競合しました");
+    } else {
+      setSaveStatus("サーバーに保存待ち…");
+      queueRemoteSave();
+    }
+    return;
+  }
   if (storageError) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(work));
-    $("save-status").textContent = "このブラウザーに保存済み";
+    setSaveStatus("このブラウザーに保存済み");
   } catch {
-    $("save-status").textContent = "自動保存できません。設定・構想と本文はMarkdownで保存できます。";
+    setSaveStatus("自動保存できません。設定・構想と本文はMarkdownで保存できます。");
   }
 }
 
@@ -440,13 +543,17 @@ function openPreview() {
   $("preview").showModal();
 }
 
-function downloadMarkdown(filename, markdown) {
-  const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+function downloadFile(filename, content, extension, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = element("a");
   link.href = url;
-  link.download = (filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 80) || "原稿") + ".md";
+  link.download = (filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 80) || "原稿") + extension;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadMarkdown(filename, markdown) {
+  downloadFile(filename, markdown, ".md", "text/markdown;charset=utf-8");
 }
 
 function exportManuscript() {
@@ -460,7 +567,20 @@ function exportSettings() {
   downloadMarkdown(title + " - 設定", settingsMarkdown(title, stages, work.fields));
 }
 
-$("work-title").value = work.title;
+$("import-local").addEventListener("click", () => {
+  if (!localImport || !window.confirm("このブラウザーに残っている旧版の原稿を、現在のアカウントに取り込みますか？")) return;
+  work = localImport;
+  localImport = null;
+  stages = makeStages(work.midpoints);
+  $("work-title").value = work.title;
+  $("import-local").hidden = true;
+  renderStage();
+  save();
+});
+$("backup-work").addEventListener("click", () => {
+  downloadFile((work.title.trim() || "原稿") + " - バックアップ", JSON.stringify(work, null, 2),
+    ".json", "application/json;charset=utf-8");
+});
 $("work-title").addEventListener("input", event => {
   work.title = event.target.value;
   save();
@@ -484,9 +604,9 @@ $("preview-button").addEventListener("click", openPreview);
 $("close-preview").addEventListener("click", () => $("preview").close());
 $("export").addEventListener("click", exportManuscript);
 window.addEventListener("beforeunload", event => {
-  if (unsavedDuplicateNames) {
+  if (unsavedDuplicateNames || (serverSave && editVersion !== savedVersion)) {
     event.preventDefault();
     event.returnValue = true;
   }
 });
-renderStage();
+initializeStorage();

@@ -52,6 +52,12 @@ sudoedit /etc/bungo-kitajima.env
 
 AI生成を使う場合は `OPENAI_API_KEY` を記入します。HTTPS で公開する場合は、公開するドメインに合わせて `PUBLIC_ORIGIN=https://novel.example.com` を設定します。URL はパスを付けずに指定します。
 
+公開する場合は、初回のみ Caddy とアプリが共有する内部トークンを作ります。生成されたトークンは権限 0600 の設定ファイルに保存されます。
+
+```sh
+sudo sh -c 'umask 077; set -C; token=$(openssl rand -hex 32) && printf "BUNGO_PROXY_TOKEN=%s\\n" "$token" > /etc/bungo-kitajima-proxy.env'
+```
+
 ```sh
 sudo install -m 0644 deploy/bungo-kitajima.service /etc/systemd/system/bungo-kitajima.service
 sudo systemctl daemon-reload
@@ -66,18 +72,20 @@ curl -fsS http://127.0.0.1:8787/api/status
 公開用ドメインの DNS をサーバーに向け、TCP 80 と 443 が Caddy に届くようにします。Node.js は `127.0.0.1` で待ち受けるため、8787 を外部に開ける必要はありません。[Caddy 公式インストール手順](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [自動 HTTPS の要件](https://caddyserver.com/docs/automatic-https)
 
 1. Caddy 2.8 以上を導入します。`caddy hash-password` を実行し、公開用のパスワードを入力してハッシュを作ります。
-2. [Caddyfile の例](deploy/Caddyfile.example)のサイトブロックを `/etc/caddy/Caddyfile` に追加します。`novel.example.com` を `PUBLIC_ORIGIN` と同じドメインに変え、`REPLACE_WITH_BCRYPT_HASH` を生成したハッシュに置き換えます。ログイン名は `writer` です。`PORT` を変更した場合は転送先ポートも合わせます。
+2. [Caddyfile の例](deploy/Caddyfile.example)のサイトブロックを `/etc/caddy/Caddyfile` に追加します。`novel.example.com` を `PUBLIC_ORIGIN` と同じドメインに変え、`REPLACE_WITH_BCRYPT_HASH` を生成したハッシュに置き換えます。例のログイン名は `writer` です。ユーザーを増やすには `basic_auth` にユーザー名とハッシュの行を追加します。ユーザー名には英数字と `_`・`.`・`@`・`-` が使えます。`PORT` を変更した場合は転送先ポートも合わせます。
 3. 設定を検証し、Caddy に反映します。
 
 ```sh
+sudo install -D -m 0644 deploy/caddy-bungo-kitajima.conf /etc/systemd/system/caddy.service.d/bungo-kitajima.conf
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl enable --now caddy
-sudo systemctl reload caddy
+sudo systemctl daemon-reload
+sudo systemctl enable caddy
+sudo systemctl restart caddy
 ```
 
-公開 URL をブラウザーで開き、設定した認証情報でログインします。設定や原稿は URL ごとのブラウザーストレージに保存されます。`http://127.0.0.1:8787` で作成した原稿は、新しい HTTPS URL には自動で引き継がれません。
+公開 URL をブラウザーで開き、設定した認証情報でログインします。ログイン名ごとに1作品がサーバーに自動保存され、同じログイン名で別の端末から開くと続きが表示されます。ログイン名の変更は別アカウントとして扱われます。作品の保存先は systemd が管理する `/var/lib/bungo-kitajima` です。
 
-更新時は `sudo git -C /opt/bungo-kitajima pull --ff-only` で最新版を取得し、アプリを再起動します。
+**既存の公開環境を更新する場合**は、`sudo git -C /opt/bungo-kitajima pull --ff-only` のあと、内部トークン用ファイルがなければ作成します。更新された systemd 定義、Caddy のサービス設定、Caddyfile の `reverse_proxy` ブロックをそれぞれ反映し、`sudo systemctl daemon-reload` のあと両サービスを再起動します。以後、アプリだけを更新する場合は最新版の取得後に `sudo systemctl restart bungo-kitajima` を実行します。
 
 ## 書き進め方
 
@@ -99,5 +107,6 @@ sudo systemctl reload caddy
 
 ## 保存と通信
 
-- 作品名・設定・原稿・AI案は、開いたアドレスのブラウザー内ストレージに1作品分を自動保存します。同じアドレス・同じブラウザープロファイルで開くと続きから書けます。シークレットウィンドウの終了や、サイトデータの削除で内容が消えることがあります。同時に複数のタブで編集すると、最後に保存したタブの内容が残ります。
+- HTTPS 公開版では、作品名・設定・原稿・AI案・編集位置をサーバーに保存します。同じ作品を別の端末やタブから更新した場合は上書きを止めます。画面に残っている編集を JSON に保存してから、「サーバー版を開く」で最新の保存内容を表示できます。
+- ローカル起動では、作品をブラウザープロファイルと URL ごとに1作品分保存します。旧版の公開 URL にブラウザー保存が残っている場合は、その URL を同じブラウザーで開き、サーバーに作品がまだないアカウントで「旧版のブラウザー保存を取り込む」を選べます。別の URL のブラウザー保存は、元の URL から Markdown に書き出せます。
 - AI案の生成時は、現在の作品名、設定・構想、原稿欄の本文が OpenAI に送信され、API の利用料金がかかる場合があります。APIキーはローカルサーバー側で扱います。[Responses API リファレンス](https://developers.openai.com/api/reference/resources/responses/methods/create)

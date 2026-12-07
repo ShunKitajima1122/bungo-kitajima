@@ -1,6 +1,10 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { makeGenerationRequest } from "./public/workflow.js";
+import { timingSafeEqual } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import { createProjectStore } from "./project-store.js";
+import { normalizeProject } from "./public/project-state.js";
+import { duplicateCharacterNameRows, makeGenerationRequest } from "./public/workflow.js";
 
 const host = "127.0.0.1";
 const port = Number(process.env.PORT || 8787);
@@ -12,6 +16,7 @@ const assets = new Map([
   ["/style.css", ["style.css", "text/css"]],
   ["/app.js", ["app.js", "text/javascript"]],
   ["/workflow.js", ["workflow.js", "text/javascript"]],
+  ["/project-state.js", ["project-state.js", "text/javascript"]],
 ]);
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -24,6 +29,8 @@ const originsByHost = new Map([host, "localhost"].map(name => {
   return [authority, "http://" + authority];
 }));
 
+let proxySecret;
+let projects;
 if (process.env.PUBLIC_ORIGIN) {
   try {
     const configured = process.env.PUBLIC_ORIGIN;
@@ -36,19 +43,37 @@ if (process.env.PUBLIC_ORIGIN) {
     console.error("PUBLIC_ORIGIN には公開先の HTTPS オリジンを指定してください（例 https://novel.example.com）。");
     process.exit(1);
   }
+
+  const { BUNGO_PROXY_TOKEN, STATE_DIRECTORY } = process.env;
+  if (!/^[0-9a-f]{64}$/i.test(BUNGO_PROXY_TOKEN || "") || !STATE_DIRECTORY || !isAbsolute(STATE_DIRECTORY)) {
+    console.error("公開モードには BUNGO_PROXY_TOKEN と STATE_DIRECTORY が必要です。README の設置手順を確認してください。");
+    process.exit(1);
+  }
+  proxySecret = Buffer.from(BUNGO_PROXY_TOKEN);
+  await mkdir(STATE_DIRECTORY, { recursive: true, mode: 0o700 });
+  projects = createProjectStore(STATE_DIRECTORY);
 }
 
-function json(response, status, body) {
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+function proxyUser(request) {
+  const username = request.headers["x-bungo-user"];
+  const token = request.headers["x-bungo-proxy-token"];
+  if (typeof username !== "string" || !/^[A-Za-z0-9_.@-]{1,128}$/.test(username)
+      || typeof token !== "string" || Buffer.byteLength(token) !== proxySecret.length
+      || !timingSafeEqual(Buffer.from(token), proxySecret)) return null;
+  return username;
+}
+
+function json(response, status, body, headers = {}) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
   response.end(JSON.stringify(body));
 }
 
-async function readBody(request) {
+async function readBody(request, limit = 1024 * 1024) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > 1024 * 1024) {
+    if (bytes > limit) {
       request.resume();
       throw new TypeError("送信する原稿が長すぎます。");
     }
@@ -57,10 +82,50 @@ async function readBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+function isSameOriginJson(request, expectedOrigin) {
+  return request.headers.origin === expectedOrigin
+    && request.headers["sec-fetch-site"] !== "cross-site"
+    && request.headers["content-type"]?.split(";")[0] === "application/json";
+}
+
+async function project(request, response, expectedOrigin, username) {
+  if (request.method === "GET") {
+    try {
+      const current = await projects.read(username);
+      return json(response, 200, { username, work: current.work }, { ETag: current.etag });
+    } catch (error) {
+      console.error("Project read failed:", error.code || error.name);
+      return json(response, 500, { error: "サーバーから原稿を読み込めませんでした。" });
+    }
+  }
+
+  if (!isSameOriginJson(request, expectedOrigin)) return json(response, 403, { error: "公開URLからアクセスしてください。" });
+  const expected = request.headers["if-match"];
+  if (!expected) return json(response, 428, { error: "保存先の版を確認してください。" });
+
+  let work;
+  try {
+    work = normalizeProject(await readBody(request, 32 * 1024 * 1024));
+    if (duplicateCharacterNameRows(work.fields.characterRows || []).size) {
+      throw new TypeError("登場人物の名前が重複しています。");
+    }
+  } catch (error) {
+    return json(response, 400, { error: error instanceof TypeError ? error.message : "原稿を読み込めませんでした。" });
+  }
+
+  try {
+    const revision = await projects.write(username, expected, work);
+    return revision
+      ? json(response, 200, { saved: true }, { ETag: revision })
+      : json(response, 412, { error: "端末間で保存内容が競合しました。" });
+  } catch (error) {
+    console.error("Project write failed:", error.code || error.name);
+    return json(response, 500, { error: "サーバーに原稿を保存できませんでした。" });
+  }
+}
+
 async function generate(request, response, expectedOrigin) {
-  if (request.headers.origin !== expectedOrigin
-      || request.headers["sec-fetch-site"] === "cross-site"
-      || request.headers["content-type"]?.split(";")[0] !== "application/json") {
+  if (!isSameOriginJson(request, expectedOrigin)) {
     return json(response, 403, { error: "設定されたアドレスからアクセスしてください。" });
   }
   if (!apiKey) return json(response, 503, { error: "OPENAI_API_KEY を設定してサーバーを再起動してください。" });
@@ -114,6 +179,14 @@ createServer(async (request, response) => {
   if (!expectedOrigin) {
     return json(response, 403, { error: "設定されたアドレスからアクセスしてください。" });
   }
+  const online = expectedOrigin.startsWith("https:");
+  const username = online ? proxyUser(request) : null;
+  if (online && !username) return json(response, 403, { error: "Caddy のログイン設定を確認してください。" });
+
+  if (username && request.url === "/api/project" && ["GET", "PUT"].includes(request.method)) {
+    return project(request, response, expectedOrigin, username);
+  }
+
   response.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   response.setHeader("X-Content-Type-Options", "nosniff");
   if (request.method === "POST" && request.url === "/api/generate") return generate(request, response, expectedOrigin);

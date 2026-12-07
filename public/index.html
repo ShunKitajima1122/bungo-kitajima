@@ -12,13 +12,16 @@
     <div class="site-header-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true">文</span><span>bungo-kitajima</span><span class="brand-label">文豪北島</span></div>
       <div class="header-actions">
-        <span id="save-status" role="status">このブラウザーに保存</span>
-        <button type="button" id="export-settings">設定をMarkdownで保存</button>
-        <button type="button" id="preview-button">通し読み</button>
+        <span id="save-status" role="status">原稿を読み込んでいます…</span>
+        <button type="button" id="storage-action" hidden></button>
+        <button type="button" id="backup-work" hidden>未保存の原稿をJSONで保存</button>
+        <button type="button" id="export-settings" disabled>設定をMarkdownで保存</button>
+        <button type="button" id="preview-button" disabled>通し読み</button>
       </div>
     </div>
   </header>
-  <main>
+  <main inert>
+    <button type="button" id="import-local" hidden>旧版のブラウザー保存を取り込む</button>
     <div class="title-block">
       <label for="work-title">作品名</label>
       <input id="work-title" type="text" placeholder="タイトル未定" maxlength="150">

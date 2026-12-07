@@ -5,5 +5,7 @@ novel.example.com {
 
 	reverse_proxy 127.0.0.1:8787 {
 		header_up -Authorization
+		header_up X-Bungo-User {http.auth.user.id}
+		header_up X-Bungo-Proxy-Token {env.BUNGO_PROXY_TOKEN}
 	}
 }

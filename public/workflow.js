@@ -255,10 +255,13 @@ export function settingsMarkdown(title, stages, fields) {
   return blocks.join("\n\n") + "\n";
 }
 
+export function validMidpoints(midpoints) {
+  return Array.isArray(midpoints) && midpoints.length > 0 && new Set(midpoints).size === midpoints.length
+    && midpoints.every(id => typeof id === "string" && /^midpoint(?:-[0-9a-f-]{36})?$/.test(id));
+}
+
 export function makeGenerationRequest({ target, title = "", fields, midpoints = ["midpoint"] }) {
-  if (!isRecord(fields) || typeof title !== "string" || !Array.isArray(midpoints)
-      || !midpoints.length || new Set(midpoints).size !== midpoints.length
-      || midpoints.some(id => typeof id !== "string" || !/^midpoint(?:-[0-9a-f-]{36})?$/.test(id))) {
+  if (!isRecord(fields) || typeof title !== "string" || !validMidpoints(midpoints)) {
     throw new TypeError("生成に必要な情報が無効です。");
   }
   const stages = makeStages(midpoints);
