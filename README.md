@@ -35,6 +35,50 @@ node --env-file=.env server.js
 
 ブラウザーで [http://127.0.0.1:8787](http://127.0.0.1:8787) を開きます。環境変数にキーを設定済みの場合や、AIを使わずに編集する場合は `npm start` で起動できます。必要に応じて `OPENAI_MODEL`（既定値は `gpt-6-luna`）や `PORT`（既定値は `8787`）を設定できます。
 
+## Ubuntu Server での常時運用・HTTPS 公開
+
+Ubuntu Server に Node.js 22 以上を用意します。下記の systemd 設定は Node.js のパスを `/usr/bin/node` としています。`command -v node` が別のシステム共通パスを返す場合は、サービスの `ExecStart` をそのパスに合わせてください。
+
+### 1. アプリを systemd で起動する
+
+初回の設置では次のコマンドを実行します。
+
+```sh
+sudo git clone https://github.com/ShunKitajima1122/bungo-kitajima.git /opt/bungo-kitajima
+cd /opt/bungo-kitajima
+sudo install -m 0600 .env.example /etc/bungo-kitajima.env
+sudoedit /etc/bungo-kitajima.env
+```
+
+AI生成を使う場合は `OPENAI_API_KEY` を記入します。HTTPS で公開する場合は、公開するドメインに合わせて `PUBLIC_ORIGIN=https://novel.example.com` を設定します。URL はパスを付けずに指定します。
+
+```sh
+sudo install -m 0644 deploy/bungo-kitajima.service /etc/systemd/system/bungo-kitajima.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now bungo-kitajima
+curl -fsS http://127.0.0.1:8787/api/status
+```
+
+設定ファイルを変更したら `sudo systemctl restart bungo-kitajima` を実行します。ログは `sudo journalctl -u bungo-kitajima -n 50 --no-pager` で確認できます。
+
+### 2. Caddy で HTTPS とログインを設定する
+
+公開用ドメインの DNS をサーバーに向け、TCP 80 と 443 が Caddy に届くようにします。Node.js は `127.0.0.1` で待ち受けるため、8787 を外部に開ける必要はありません。[Caddy 公式インストール手順](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [自動 HTTPS の要件](https://caddyserver.com/docs/automatic-https)
+
+1. Caddy 2.8 以上を導入します。`caddy hash-password` を実行し、公開用のパスワードを入力してハッシュを作ります。
+2. [Caddyfile の例](deploy/Caddyfile.example)のサイトブロックを `/etc/caddy/Caddyfile` に追加します。`novel.example.com` を `PUBLIC_ORIGIN` と同じドメインに変え、`REPLACE_WITH_BCRYPT_HASH` を生成したハッシュに置き換えます。ログイン名は `writer` です。`PORT` を変更した場合は転送先ポートも合わせます。
+3. 設定を検証し、Caddy に反映します。
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+```
+
+公開 URL をブラウザーで開き、設定した認証情報でログインします。設定や原稿は URL ごとのブラウザーストレージに保存されます。`http://127.0.0.1:8787` で作成した原稿は、新しい HTTPS URL には自動で引き継がれません。
+
+更新時は `sudo git -C /opt/bungo-kitajima pull --ff-only` で最新版を取得し、アプリを再起動します。
+
 ## 書き進め方
 
 | 段階 | 入力と推敲 |

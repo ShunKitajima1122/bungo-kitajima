@@ -19,6 +19,25 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(1);
 }
 
+const originsByHost = new Map([host, "localhost"].map(name => {
+  const authority = name + ":" + port;
+  return [authority, "http://" + authority];
+}));
+
+if (process.env.PUBLIC_ORIGIN) {
+  try {
+    const configured = process.env.PUBLIC_ORIGIN;
+    const url = new URL(configured);
+    if (url.protocol !== "https:" || configured.replace(/\/$/, "") !== url.origin || originsByHost.has(url.host)) {
+      throw new TypeError("Invalid public origin");
+    }
+    originsByHost.set(url.host, url.origin);
+  } catch {
+    console.error("PUBLIC_ORIGIN には公開先の HTTPS オリジンを指定してください（例 https://novel.example.com）。");
+    process.exit(1);
+  }
+}
+
 function json(response, status, body) {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   response.end(JSON.stringify(body));
@@ -38,11 +57,11 @@ async function readBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-async function generate(request, response) {
-  if (request.headers.origin !== "http://" + request.headers.host
+async function generate(request, response, expectedOrigin) {
+  if (request.headers.origin !== expectedOrigin
       || request.headers["sec-fetch-site"] === "cross-site"
       || request.headers["content-type"]?.split(";")[0] !== "application/json") {
-    return json(response, 403, { error: "起動時に表示されたアドレスからアクセスしてください。" });
+    return json(response, 403, { error: "設定されたアドレスからアクセスしてください。" });
   }
   if (!apiKey) return json(response, 503, { error: "OPENAI_API_KEY を設定してサーバーを再起動してください。" });
 
@@ -91,12 +110,13 @@ async function generate(request, response) {
 }
 
 createServer(async (request, response) => {
-  if (![host + ":" + port, "localhost:" + port].includes(request.headers.host)) {
-    return json(response, 403, { error: "ローカルアドレスからアクセスしてください。" });
+  const expectedOrigin = originsByHost.get(request.headers.host?.toLowerCase());
+  if (!expectedOrigin) {
+    return json(response, 403, { error: "設定されたアドレスからアクセスしてください。" });
   }
   response.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   response.setHeader("X-Content-Type-Options", "nosniff");
-  if (request.method === "POST" && request.url === "/api/generate") return generate(request, response);
+  if (request.method === "POST" && request.url === "/api/generate") return generate(request, response, expectedOrigin);
   if (request.method === "GET" && request.url === "/api/status") return json(response, 200, { configured: Boolean(apiKey) });
 
   const asset = assets.get(request.url);

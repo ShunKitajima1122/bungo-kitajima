@@ -1,0 +1,18 @@
+[Unit]
+Description=bungo-kitajima novel writing tool
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/bungo-kitajima
+EnvironmentFile=/etc/bungo-kitajima.env
+ExecStart=/usr/bin/node /opt/bungo-kitajima/server.js
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
