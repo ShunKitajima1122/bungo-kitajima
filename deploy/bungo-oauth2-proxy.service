@@ -1,0 +1,19 @@
+[Unit]
+Description=Google sign-in proxy for bungo-kitajima
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/bungo-oauth2-proxy.env
+LoadCredential=allowed-emails:/etc/bungo-allowed-google-emails
+ExecStart=/usr/local/bin/oauth2-proxy --config=/opt/bungo-kitajima/deploy/oauth2-proxy.cfg --authenticated-emails-file=%d/allowed-emails
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

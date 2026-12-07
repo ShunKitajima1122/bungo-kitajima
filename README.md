@@ -67,25 +67,48 @@ curl -fsS http://127.0.0.1:8787/api/status
 
 設定ファイルを変更したら `sudo systemctl restart bungo-kitajima` を実行します。ログは `sudo journalctl -u bungo-kitajima -n 50 --no-pager` で確認できます。
 
-### 2. Caddy で HTTPS とログインを設定する
+### 2. Google ログインと利用許可リストを設定する
 
-公開用ドメインの DNS をサーバーに向け、TCP 80 と 443 が Caddy に届くようにします。Node.js は `127.0.0.1` で待ち受けるため、8787 を外部に開ける必要はありません。[Caddy 公式インストール手順](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [自動 HTTPS の要件](https://caddyserver.com/docs/automatic-https)
+Google Cloud の Google Auth Platform で「ウェブ アプリケーション」の OAuth クライアントを作成します。承認済みのリダイレクト URI に、`PUBLIC_ORIGIN` に `/oauth2/callback` を付けた URL（例 `https://novel.example.com/oauth2/callback`）を登録します。Google 側の対象ユーザー設定も利用者に合わせます。[Google の Web アプリ向け OAuth 設定](https://developers.google.com/identity/protocols/oauth2/web-server)
 
-1. Caddy 2.8 以上を導入します。`caddy hash-password` を実行し、公開用のパスワードを入力してハッシュを作ります。
-2. [Caddyfile の例](deploy/Caddyfile.example)のサイトブロックを `/etc/caddy/Caddyfile` に追加します。`novel.example.com` を `PUBLIC_ORIGIN` と同じドメインに変え、`REPLACE_WITH_BCRYPT_HASH` を生成したハッシュに置き換えます。例のログイン名は `writer` です。ユーザーを増やすには `basic_auth` にユーザー名とハッシュの行を追加します。ユーザー名には英数字と `_`・`.`・`@`・`-` が使えます。`PORT` を変更した場合は転送先ポートも合わせます。
-3. 設定を検証し、Caddy に反映します。
+OAuth2 Proxy 7.15.6 以上の対応する Linux バイナリを公式リリースから取得し、配布元のチェックサムを確認して `/usr/local/bin/oauth2-proxy` に設置します。[OAuth2 Proxy 公式リリース](https://github.com/oauth2-proxy/oauth2-proxy/releases)
+
+初回のみ、次の2つの設定ファイルを作成します。
+
+```sh
+sudo install -m 0600 deploy/oauth2-proxy.env.example /etc/bungo-oauth2-proxy.env
+sudo install -m 0600 /dev/null /etc/bungo-allowed-google-emails
+sudoedit /etc/bungo-oauth2-proxy.env /etc/bungo-allowed-google-emails
+```
+
+- `bungo-oauth2-proxy.env` に Google のクライアント ID、クライアントシークレット、登録したリダイレクト URI を記入します。`OAUTH2_PROXY_COOKIE_SECRET` には `openssl rand -base64 32 | tr '+/' '-_'` の出力を設定します。
+- `bungo-allowed-google-emails` に、利用を許可する Google アカウントのメールアドレスを1行に1件ずつ記入します。この一覧に含まれる、Google がメールアドレスを確認済みのアカウントが利用できます。一覧を変更したら `sudo systemctl restart bungo-oauth2-proxy` を実行します。
+
+```sh
+sudo install -m 0644 deploy/bungo-oauth2-proxy.service /etc/systemd/system/bungo-oauth2-proxy.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now bungo-oauth2-proxy
+```
+
+### 3. Caddy で HTTPS 公開する
+
+公開用の DNS を Caddy に向けます。インターネットへ公開する場合は TCP 80 と 443 が Caddy に届くようにします。LAN 内だけで使う場合は、所有するドメインのサブドメインを LAN 内の DNS でサーバーのプライベート IP に向け、サイトブロックに `tls internal` を追加できます。各端末で Caddy のルート証明書を信頼してください。Google のリダイレクト URI に LAN 内の IP アドレスは指定できません。利用端末とサーバーから Google への通信が必要です。[Caddy のインストール手順](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [LAN 内での証明書設定](https://caddyserver.com/docs/running#local-https-with-systemd) · [Google のリダイレクト URI 要件](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation)
+
+1. Caddy 2.8 以上を導入します。
+2. [Caddyfile の例](deploy/Caddyfile.example)のサイトブロックを `/etc/caddy/Caddyfile` に追加し、`novel.example.com` を実際のドメインに変えます。既存の文豪北島のサイトブロックがあれば置き換えます。Node.js と OAuth2 Proxy は `127.0.0.1` で待ち受けます。Node.js の `PORT` を変更した場合は Caddy の転送先も合わせます。
+3. 設定を検証し、各サービスを再起動します。
 
 ```sh
 sudo install -D -m 0644 deploy/caddy-bungo-kitajima.conf /etc/systemd/system/caddy.service.d/bungo-kitajima.conf
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl daemon-reload
 sudo systemctl enable caddy
-sudo systemctl restart caddy
+sudo systemctl restart bungo-kitajima bungo-oauth2-proxy caddy
 ```
 
-公開 URL をブラウザーで開き、設定した認証情報でログインします。ログイン名ごとに1作品がサーバーに自動保存され、同じログイン名で別の端末から開くと続きが表示されます。ログイン名の変更は別アカウントとして扱われます。作品の保存先は systemd が管理する `/var/lib/bungo-kitajima` です。
+公開 URL を開くと Google のログイン画面に移動します。原稿は Google の固定ユーザーID（`sub`）ごとに1作品が自動保存されます。同じ Google アカウントで別の端末から開くと続きが表示されます。保存先は systemd が管理する `/var/lib/bungo-kitajima` です。
 
-**既存の公開環境を更新する場合**は、`sudo git -C /opt/bungo-kitajima pull --ff-only` のあと、内部トークン用ファイルがなければ作成します。更新された systemd 定義、Caddy のサービス設定、Caddyfile の `reverse_proxy` ブロックをそれぞれ反映し、`sudo systemctl daemon-reload` のあと両サービスを再起動します。以後、アプリだけを更新する場合は最新版の取得後に `sudo systemctl restart bungo-kitajima` を実行します。
+**既存の公開環境を更新する場合**は、`sudo git -C /opt/bungo-kitajima pull --ff-only` のあと、上の手順で OAuth2 Proxy を設置し、Caddy のサイトブロックを更新します。既存の内部トークンはそのまま使えます。Google ログイン後は新しい作品から始まります。以後、アプリだけを更新する場合は最新版の取得後に `sudo systemctl restart bungo-kitajima` を実行します。
 
 ## 書き進め方
 
@@ -108,5 +131,5 @@ sudo systemctl restart caddy
 ## 保存と通信
 
 - HTTPS 公開版では、作品名・設定・原稿・AI案・編集位置をサーバーに保存します。同じ作品を別の端末やタブから更新した場合は上書きを止めます。画面に残っている編集を JSON に保存してから、「サーバー版を開く」で最新の保存内容を表示できます。
-- ローカル起動では、作品をブラウザープロファイルと URL ごとに1作品分保存します。旧版の公開 URL にブラウザー保存が残っている場合は、その URL を同じブラウザーで開き、サーバーに作品がまだないアカウントで「旧版のブラウザー保存を取り込む」を選べます。別の URL のブラウザー保存は、元の URL から Markdown に書き出せます。
+- ローカル起動では、作品をブラウザープロファイルと URL ごとに1作品分保存します。
 - AI案の生成時は、現在の作品名、設定・構想、原稿欄の本文が OpenAI に送信され、API の利用料金がかかる場合があります。APIキーはローカルサーバー側で扱います。[Responses API リファレンス](https://developers.openai.com/api/reference/resources/responses/methods/create)

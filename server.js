@@ -54,13 +54,15 @@ if (process.env.PUBLIC_ORIGIN) {
   projects = createProjectStore(STATE_DIRECTORY);
 }
 
-function proxyUser(request) {
-  const username = request.headers["x-bungo-user"];
+function googleAccount(request) {
+  const subject = request.headers["x-bungo-google-sub"];
+  const email = request.headers["x-bungo-email"];
   const token = request.headers["x-bungo-proxy-token"];
-  if (typeof username !== "string" || !/^[A-Za-z0-9_.@-]{1,128}$/.test(username)
+  if (typeof subject !== "string" || !/^[A-Za-z0-9_-]{1,255}$/.test(subject)
+      || typeof email !== "string" || !/^[^\s,@]+@[^\s,@]+$/.test(email)
       || typeof token !== "string" || Buffer.byteLength(token) !== proxySecret.length
       || !timingSafeEqual(Buffer.from(token), proxySecret)) return null;
-  return username;
+  return { id: "google:" + subject, email };
 }
 
 function json(response, status, body, headers = {}) {
@@ -88,11 +90,11 @@ function isSameOriginJson(request, expectedOrigin) {
     && request.headers["content-type"]?.split(";")[0] === "application/json";
 }
 
-async function project(request, response, expectedOrigin, username) {
+async function project(request, response, expectedOrigin, account) {
   if (request.method === "GET") {
     try {
-      const current = await projects.read(username);
-      return json(response, 200, { username, work: current.work }, { ETag: current.etag });
+      const current = await projects.read(account.id);
+      return json(response, 200, { email: account.email, work: current.work }, { ETag: current.etag });
     } catch (error) {
       console.error("Project read failed:", error.code || error.name);
       return json(response, 500, { error: "サーバーから原稿を読み込めませんでした。" });
@@ -114,7 +116,7 @@ async function project(request, response, expectedOrigin, username) {
   }
 
   try {
-    const revision = await projects.write(username, expected, work);
+    const revision = await projects.write(account.id, expected, work);
     return revision
       ? json(response, 200, { saved: true }, { ETag: revision })
       : json(response, 412, { error: "端末間で保存内容が競合しました。" });
@@ -180,11 +182,11 @@ createServer(async (request, response) => {
     return json(response, 403, { error: "設定されたアドレスからアクセスしてください。" });
   }
   const online = expectedOrigin.startsWith("https:");
-  const username = online ? proxyUser(request) : null;
-  if (online && !username) return json(response, 403, { error: "Caddy のログイン設定を確認してください。" });
+  const account = online ? googleAccount(request) : null;
+  if (online && !account) return json(response, 403, { error: "Google ログインの構成を確認してください。" });
 
-  if (username && request.url === "/api/project" && ["GET", "PUT"].includes(request.method)) {
-    return project(request, response, expectedOrigin, username);
+  if (account && request.url === "/api/project" && ["GET", "PUT"].includes(request.method)) {
+    return project(request, response, expectedOrigin, account);
   }
 
   response.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");

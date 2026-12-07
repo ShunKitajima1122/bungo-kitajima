@@ -1,11 +1,35 @@
 novel.example.com {
-	basic_auth {
-		writer REPLACE_WITH_BCRYPT_HASH
+	@oauth path /oauth2/start /oauth2/callback /oauth2/sign_out /oauth2/static/*
+	handle @oauth {
+		reverse_proxy 127.0.0.1:4180 {
+			header_up -Authorization
+			header_up -X-Auth-Request-Redirect
+		}
 	}
 
-	reverse_proxy 127.0.0.1:8787 {
-		header_up -Authorization
-		header_up X-Bungo-User {http.auth.user.id}
-		header_up X-Bungo-Proxy-Token {env.BUNGO_PROXY_TOKEN}
+	handle {
+		route {
+			request_header -X-Bungo-Google-Sub
+			request_header -X-Bungo-Email
+
+			forward_auth 127.0.0.1:4180 {
+				uri /oauth2/auth
+				header_up -Authorization
+				copy_headers X-Auth-Request-User>X-Bungo-Google-Sub X-Auth-Request-Email>X-Bungo-Email
+
+				@unauthorized status 401
+				handle_response @unauthorized {
+					@page path /
+					redir @page /oauth2/start 302
+					respond 401
+				}
+			}
+
+			reverse_proxy 127.0.0.1:8787 {
+				header_up -Authorization
+				header_up -Cookie
+				header_up X-Bungo-Proxy-Token {env.BUNGO_PROXY_TOKEN}
+			}
+		}
 	}
 }

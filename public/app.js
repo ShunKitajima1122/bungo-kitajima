@@ -11,14 +11,13 @@ let storageError = false;
 let unsavedDuplicateNames = false;
 let pendingTarget = null;
 const notices = new Map();
-let username = "";
+let accountEmail = "";
 let revision = null;
 let editVersion = 0;
 let savedVersion = 0;
 let saveTimer;
 let saving = false;
 let conflict = false;
-let localImport = null;
 
 function readBrowserProject() {
   const saved = localStorage.getItem(storageKey);
@@ -26,7 +25,7 @@ function readBrowserProject() {
 }
 
 function setSaveStatus(message) {
-  $("save-status").textContent = username ? username + " · " + message : message;
+  $("save-status").textContent = accountEmail ? accountEmail + " · " + message : message;
 }
 
 function showStorageAction(label, action) {
@@ -42,15 +41,16 @@ async function initializeStorage() {
   if (serverSave) {
     try {
       const response = await fetch("/api/project", { signal: AbortSignal.timeout(15_000) });
+      if (response.status === 401) {
+        location.assign("/oauth2/start");
+        return;
+      }
       if (!response.ok || !response.headers.has("etag")) throw new Error("Load failed");
       const data = await response.json();
       work = data.work === null ? emptyProject() : normalizeProject(data.work);
-      username = data.username;
+      accountEmail = data.email;
       revision = response.headers.get("etag");
-      if (data.work === null) {
-        try { localImport = readBrowserProject(); } catch { /* Server editing is still available. */ }
-        $("import-local").hidden = !localImport;
-      }
+      $("switch-account").hidden = false;
       setSaveStatus(data.work === null ? "サーバーに自動保存" : "サーバーに保存済み");
     } catch {
       setSaveStatus("サーバーの原稿を読み込めません");
@@ -92,6 +92,13 @@ async function saveRemoteProject() {
       body: JSON.stringify(work),
       signal: AbortSignal.timeout(20_000),
     });
+    if (response.status === 401) {
+      setSaveStatus("Google ログインの有効期限が切れました");
+      $("backup-work").hidden = false;
+      $("reauthenticate").hidden = false;
+      showStorageAction("保存を再試行", saveRemoteProject);
+      return;
+    }
     if (response.status === 412) {
       conflict = true;
       setSaveStatus("他の端末の変更と競合しました");
@@ -108,7 +115,7 @@ async function saveRemoteProject() {
     revision = response.headers.get("etag");
     savedVersion = version;
     $("backup-work").hidden = true;
-    $("import-local").hidden = true;
+    $("reauthenticate").hidden = true;
     setSaveStatus(unsavedDuplicateNames ? "名前の重複を解消すると保存されます" : "サーバーに保存済み");
   } catch {
     setSaveStatus("サーバーに保存できませんでした");
@@ -507,6 +514,11 @@ async function generate() {
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(95_000),
     });
+    if (response.status === 401 && serverSave) {
+      $("reauthenticate").hidden = false;
+      notices.set(id, "Google でログインし直してから再試行してください。");
+      return;
+    }
     const result = await response.json();
     if (!response.ok) {
       notices.set(id, result.error || "AI案を生成できませんでした。");
@@ -567,15 +579,16 @@ function exportSettings() {
   downloadMarkdown(title + " - 設定", settingsMarkdown(title, stages, work.fields));
 }
 
-$("import-local").addEventListener("click", () => {
-  if (!localImport || !window.confirm("このブラウザーに残っている旧版の原稿を、現在のアカウントに取り込みますか？")) return;
-  work = localImport;
-  localImport = null;
-  stages = makeStages(work.midpoints);
-  $("work-title").value = work.title;
-  $("import-local").hidden = true;
-  renderStage();
-  save();
+$("switch-account").addEventListener("click", () => {
+  if (unsavedDuplicateNames || editVersion !== savedVersion) {
+    if (!window.confirm("未保存の編集を破棄してアカウントを切り替えますか？")) return;
+    unsavedDuplicateNames = false;
+    savedVersion = editVersion;
+  }
+  location.assign("/oauth2/sign_out?rd=/");
+});
+$("reauthenticate").addEventListener("click", () => {
+  window.open("/oauth2/start", "_blank", "noopener");
 });
 $("backup-work").addEventListener("click", () => {
   downloadFile((work.title.trim() || "原稿") + " - バックアップ", JSON.stringify(work, null, 2),
