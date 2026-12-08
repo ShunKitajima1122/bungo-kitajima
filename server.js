@@ -91,19 +91,23 @@ function isSameOriginJson(request, expectedOrigin) {
 }
 
 async function project(request, response, expectedOrigin, account) {
+  const send = (status, body, headers) => json(response, status, body, {
+    "Cache-Control": "no-store, no-transform", ...headers,
+  });
+
   if (request.method === "GET") {
     try {
       const current = await projects.read(account.id);
-      return json(response, 200, { email: account.email, work: current.work }, { ETag: current.etag });
+      return send(200, { email: account.email, work: current.work }, { ETag: current.etag });
     } catch (error) {
       console.error("Project read failed:", error.code || error.name);
-      return json(response, 500, { error: "サーバーから原稿を読み込めませんでした。" });
+      return send(500, { error: "サーバーから原稿を読み込めませんでした。" });
     }
   }
 
-  if (!isSameOriginJson(request, expectedOrigin)) return json(response, 403, { error: "公開URLからアクセスしてください。" });
+  if (!isSameOriginJson(request, expectedOrigin)) return send(403, { error: "公開URLからアクセスしてください。" });
   const expected = request.headers["if-match"];
-  if (!expected) return json(response, 428, { error: "保存先の版を確認してください。" });
+  if (!expected) return send(428, { error: "保存先の版を確認してください。" });
 
   let work;
   try {
@@ -112,17 +116,17 @@ async function project(request, response, expectedOrigin, account) {
       throw new TypeError("登場人物の名前が重複しています。");
     }
   } catch (error) {
-    return json(response, 400, { error: error instanceof TypeError ? error.message : "原稿を読み込めませんでした。" });
+    return send(400, { error: error instanceof TypeError ? error.message : "原稿を読み込めませんでした。" });
   }
 
   try {
     const revision = await projects.write(account.id, expected, work);
     return revision
-      ? json(response, 200, { saved: true }, { ETag: revision })
-      : json(response, 412, { error: "端末間で保存内容が競合しました。" });
+      ? send(200, { saved: true }, { ETag: revision })
+      : send(412, { error: "端末間で保存内容が競合しました。" });
   } catch (error) {
     console.error("Project write failed:", error.code || error.name);
-    return json(response, 500, { error: "サーバーに原稿を保存できませんでした。" });
+    return send(500, { error: "サーバーに原稿を保存できませんでした。" });
   }
 }
 
