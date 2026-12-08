@@ -197,10 +197,10 @@ function noteField(field, value, update) {
   return group;
 }
 
-function genderEditor(character, label) {
+function genderEditor(character, id, label) {
   const { choice, other } = characterGender(character);
   const select = element("select");
-  select.setAttribute("aria-label", label);
+  select.id = id;
   for (const value of genderOptions) {
     const option = element("option", value || "未設定");
     option.value = value;
@@ -229,53 +229,53 @@ function genderEditor(character, label) {
   return editor;
 }
 
-function characterTable(note) {
+function characterList(note) {
   const rows = work.fields[note.id] ||= [{}];
-  const scrollArea = element("div", "", "character-table-scroll");
-  scrollArea.setAttribute("role", "region");
-  scrollArea.setAttribute("aria-label", "登場人物の表");
-  scrollArea.tabIndex = 0;
-  const table = element("table", "", "character-table");
-  table.setAttribute("aria-label", "登場人物");
-  const heading = table.createTHead().insertRow();
-  for (const label of [...note.columns.map(column => column.label), "操作"]) {
-    const cell = element("th", label);
-    cell.scope = "col";
-    heading.append(cell);
+  const list = element("div", "", "character-list");
+  const firstRow = ["name", "gender", "age", "personality"];
+  const firstRowColumns = firstRow.map(id => note.columns.find(column => column.id === id));
+  const secondRowColumns = note.columns.filter(column => !firstRow.includes(column.id));
+
+  function renderField(character, index, column) {
+    const field = element("div");
+    const label = element("label", column.label, "field-label");
+    label.htmlFor = "character-" + index + "-" + column.id;
+    field.append(label);
+    if (column.id === "gender") {
+      field.append(genderEditor(character, label.htmlFor, label.textContent));
+    } else {
+      const isName = column.id === "name";
+      const editor = element(isName ? "input" : "textarea");
+      editor.id = label.htmlFor;
+      if (isName) {
+        editor.type = "text";
+        editor.dataset.characterName = "";
+        editor.setAttribute("aria-describedby", "character-name-error");
+        editor.value = characterName(character, index);
+        editor.addEventListener("blur", () => { editor.value = characterName(character, index); });
+      } else {
+        editor.rows = 2;
+        editor.value = character[column.id] || "";
+      }
+      editor.placeholder = column.placeholder;
+      editor.addEventListener("input", () => {
+        character[column.id] = editor.value;
+        save();
+      });
+      field.append(editor);
+    }
+    return field;
   }
-  const body = table.createTBody();
 
   function renderRows(focusIndex) {
-    body.replaceChildren();
+    list.replaceChildren();
     for (const [index, character] of rows.entries()) {
-      const row = body.insertRow();
-      for (const column of note.columns) {
-        const cell = row.insertCell();
-        const label = (index + 1) + "人目の" + column.label;
-        if (column.id === "gender") {
-          cell.append(genderEditor(character, label));
-          continue;
-        }
-        const isName = column.id === "name";
-        const editor = element(isName ? "input" : "textarea");
-        if (isName) {
-          editor.type = "text";
-          editor.dataset.characterName = "";
-          editor.setAttribute("aria-describedby", "character-name-error");
-          editor.value = characterName(character, index);
-          editor.addEventListener("blur", () => { editor.value = characterName(character, index); });
-        } else {
-          editor.rows = 2;
-          editor.value = character[column.id] || "";
-        }
-        editor.placeholder = column.placeholder;
-        editor.setAttribute("aria-label", label);
-        editor.addEventListener("input", () => {
-          character[column.id] = editor.value;
-          save();
-        });
-        cell.append(editor);
-      }
+      const person = element("fieldset", "", "character");
+      person.setAttribute("aria-label", (index + 1) + "人目の登場人物");
+      const primary = element("div", "", "character-primary");
+      const details = element("div", "", "character-details");
+      primary.append(...firstRowColumns.map(column => renderField(character, index, column)));
+      details.append(...secondRowColumns.map(column => renderField(character, index, column)));
       const remove = button("削除", () => {
         if (Object.values(character).some(value => value.trim())
             && !window.confirm("この登場人物を削除しますか？")) return;
@@ -285,9 +285,11 @@ function characterTable(note) {
         save();
       });
       remove.setAttribute("aria-label", (index + 1) + "人目を削除");
-      row.insertCell().append(remove);
+      details.append(remove);
+      person.append(primary, details);
+      list.append(person);
     }
-    body.rows[focusIndex]?.querySelector("input")?.focus();
+    list.children[focusIndex]?.querySelector("[data-character-name]")?.focus();
   }
 
   const add = button("人物を追加", () => {
@@ -296,18 +298,17 @@ function characterTable(note) {
     save();
   });
   renderRows();
-  scrollArea.append(table);
-  const layout = element("div", "", "character-table-layout");
-  layout.append(scrollArea, add);
+  const layout = element("div", "", "character-editor");
+  layout.append(list, add);
   return layout;
 }
 
 function noteGroup(note) {
   const legacyText = note.legacy && work.fields[note.legacy];
   if (!note.columns && !note.fields && !legacyText?.trim()) return [];
-  const group = element("section", "", "note-group");
+  const group = element("section", "", "note-group card");
   group.append(element("h2", note.label));
-  if (note.columns) group.append(characterTable(note));
+  if (note.columns) group.append(characterList(note));
   if (note.fields) {
     const fields = element("div", "", "note-fields");
     fields.append(...note.fields.map(field => noteField(field, work.fields[field.id], value => {
